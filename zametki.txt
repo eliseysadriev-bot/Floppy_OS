@@ -2836,3 +2836,26 @@ as a future compatibility task. The FAT12/FAT16/FAT32 variants, detection-only
 versus mounting/listing/reading/writing, and release scope remain to be agreed.
 Do not begin implementation until the behavior and supported variants have
 been discussed with the author.
+
+2026-12-02: Agreed DOS .com user-facing requirements
+
+- Support existing DOS .com programs first. The author also wants native
+  Floppy OS .com programs later; that is a separate subsequent design.
+- Begin with simple text programs: output, keyboard input, arguments and
+  normal program termination. Add graphical DOS programs/games afterwards.
+- Launch by double-click in FloFile and by run filename.com [arguments]
+  in FloTerm and TVOS. Include command-line arguments in the first stage.
+- Run full-screen in the style of existing Floppy OS applications, with
+  standard host application chrome. This supersedes the earlier choice
+  of a separate movable desktop window.
+- Default text appearance: white background, black enlarged text, with
+  scrolling to access the full DOS text screen.
+- Minimize pauses execution; restoring the app resumes execution.
+- Ctrl+E and File > Exit request termination through a native System
+  confirmation whenever the program is still running. This includes
+  programs waiting for input or otherwise not redrawing the screen.
+- After normal program termination, return automatically to the previous
+  context instead of leaving a finished output window open.
+- FAT recognition remains a separate future task.
+- This record does not authorize implementation yet. Prepare and agree
+  the technical stages and verification criteria before changing runtime code.

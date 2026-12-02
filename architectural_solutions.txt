@@ -272,3 +272,18 @@ also selected Ctrl+S for Search, Ctrl+Shift+S for Sort by, Ctrl+Shift+R for
 Reverse order and Ctrl+E+T for Empty trash. Empty trash remains explicitly
 confirmed in a System window. Ctrl+E alone retains Exit behavior; Trash
 waits for E/Ctrl release to distinguish it from the three-key combination.
+
+DOS .com presentation and control (2026-12-02)
+
+The author chose existing DOS .com compatibility before native Floppy OS
+.com applications. Initial compatibility targets simple text output/input,
+arguments and exit; graphical DOS games follow in a later stage.
+A separate movable window was considered first, then explicitly replaced
+by full-screen presentation matching existing Floppy OS applications.
+The author selected enlarged black text on white with scrolling, pause on
+minimize, resume on restore, automatic return after program termination,
+and Ctrl+E/File > Exit with a native System confirmation while running.
+The confirmation also applies when the program waits for input and does
+not redraw. Entry points are FloFile double-click and run in FloTerm/TVOS.
+These are agreed user-facing requirements; the execution backend and its
+technical implementation plan still require agreement before coding.
