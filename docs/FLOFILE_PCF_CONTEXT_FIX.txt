@@ -1,45 +1,87 @@
 FloFile PCF and context menu fixes - 2026-12-02
 
 Creation and opening
+
 - Removed the old FSM3 preview guard that silently ignored Paint and Open in.
+
 - Creation is based on the entered suffix. A .pcf entered from Notepad is a
+
   valid PCF image, using the same white 680x500 default as FloPaint.
+
 - A shared append-only PAPI builds PCF1 in DATA_BUF. It never clears the
+
   existing Paint canvas or changes an unsaved document.
+
 - FSM3 create-only streaming refuses to overwrite an existing filename.
+
 - Bare .pcf and uppercase .PCF suffixes are recognized consistently.
+
 - Older zero-byte PCF files open as blank images in RAM. The disk changes
+
   only when the user explicitly saves; nonempty invalid images are not converted.
 
 Context feedback and deletion
+
 - Plain context rows now register with the existing shared button replay.
+
 - Holding a row inverts its background/text/icons. Release inside activates
+
   once; release outside cancels. No separators were added.
+
 - Applies to FloFile create/file menus, FloItge text/picture menus and the
+
   native Open dialog Rename/Delete menu. Translated labels fit their hit bounds.
+
 - Recycling closes the old file context before changing the catalog/list.
+
   The old extra filename outline is removed. No filename deletion animation
+
   is introduced; only the menu item itself has press feedback.
 
 Trash layout requested by the author
-- Right-click a Trash file: Restore (Ctrl+R+Tab), Delete.
+
+- Right-click a Trash file: Restore, Delete. No Restore hotkey is assigned.
+
 - Right-click blank Trash space: Empty trash.
+
 - File: Empty trash, Disks, Exit. No Restore or individual Delete here.
+
 - Empty trash is also a toolbar button immediately after Help.
-- The existing Restore toolbar button remains, shifted to the right.
+
+- No Restore toolbar button is shown; the author removed it in the final revision.
+
 - Permanent deletion and clearing use a native 384x216 System question,
+
   centered on screen, with File/Exit, Cancel and OK. Enter confirms; Esc and
+
   Ctrl+E cancel. Background controls, scrolling and app shortcuts are blocked
+
   while a question is active. Cancel never changes any catalog entry.
 
 Validation
+
 - Native QEMU: create via Paint; create .pcf via Notepad; inspect PCF header,
+
   dimensions and every white pixel; open new and older empty files in Paint.
+
 - Native mouse: context press highlight, drag-out cancellation, actual Delete
+
   without a stale menu/filename outline or a false post-delete error.
+
 - Trash: restore via context, individual Delete/System cancel, blank context,
+
   File contents, Empty toolbar and native System OK clearing the cloned Trash.
+
 - FloItge and Open: press/cancel/release actions; Russian label and hit width.
+
 - NASM module sizes and all existing API addresses are preserved.
+
 - Tests use disposable cloned images. Deployment preserves the filesystem,
+
   settings and user data beyond the boot/module prefix in main and backup.
+
+Additional command shortcuts (2026-12-02)
+Ctrl+S: Search; Ctrl+Shift+S: Sort by; Ctrl+Shift+R: Reverse order.
+In Trash, Ctrl+E+T opens the native Empty trash confirmation. Ctrl+E alone
+remains Exit. Blank-space context menus inside an opened disk/folder now
+include Paste, disabled until a regular file has been copied.

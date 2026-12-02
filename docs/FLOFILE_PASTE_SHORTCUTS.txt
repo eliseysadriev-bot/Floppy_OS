@@ -1,0 +1,37 @@
+FloFile Paste and keyboard shortcuts - 2026-12-02
+
+Author-requested changes
+- Paste is the fourth plain item below Folder, Notepad and Paint when
+  right-clicking blank space inside an open disk or directory.
+- It uses the existing FSM3 file clipboard and streaming paste path, including
+  original volume identity validation. No file data is copied into a new buffer.
+- With no copied file, Paste is gray, has no clickable hit and no press animation.
+- Enabled Paste follows the existing press/release/cancel convention. The menu
+  closes before insertion and the file list is refreshed after it completes.
+- Menu height, bottom/right limits, translated label width and registered rows
+  include the fourth entry.
+
+File menu shortcuts
+Ctrl+S          Search
+Ctrl+Shift+S    Sort by
+Ctrl+Shift+R    Reverse order
+Ctrl+E+T        Empty trash (Trash only; native System confirmation)
+
+Search and sort shortcuts are scoped to the normal/search FloFile views,
+not its name dialog or the Trash view. Empty trash never runs without a
+confirmation. Ctrl+E alone keeps Exit behavior; in Trash its dispatch waits
+for E/Ctrl release so it cannot close the app before T is pressed. The E+T
+combination works in either press order, ignores repeat presses and does
+not override native modal questions or unrelated apps.
+
+Shortcut labels are right-aligned in the normal font. File-menu width is
+measured from translated labels and the actual shortcut text.
+
+The earlier requested removal of Ctrl+R+Tab and the Restore toolbar button
+is included. Restore exists only in the file context menu, without a shortcut.
+
+Validation: native QEMU checks for disabled Paste, enabled press/cancel,
+streamed insertion into a nested directory with byte-for-byte data matching,
+all three normal-view shortcuts, Empty trash in both key orders, confirmation
+cancel, Ctrl+E alone, modal Ctrl+E cancel, and English/Russian rendering.
+The runtime update preserves all filesystem data and settings in main/backup.

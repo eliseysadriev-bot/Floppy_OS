@@ -172,15 +172,7 @@ fx_draw:
 .empty_width:
     call fx_button
     add eax, ecx
-    add eax, 8
-    mov [fx_restore_x], eax
-    mov byte [fx_bid], 183
-    mov ecx, 144
-    cmp byte [ui_ru], 0
-    je .restore_width
-    mov ecx, 224
-.restore_width:
-    call fx_restore_label
+    mov [fx_empty_right], eax
     FXTEXT 24,92,fx_trash_s
     mov dword [fx_visible], 12
     mov dword [fx_list_y], 130
@@ -475,6 +467,7 @@ fx_menu_draw:
     inc ecx
 .finish:
     mov [fx_menu_n], ecx
+    call fx_menu_measure
     imul edx, ecx, 44
     add edx, 4
     mov [fx_menu_h], edx
@@ -524,25 +517,15 @@ fx_menu_draw:
     neg edx
     and edx, 15
     call fx_text
-    cmp byte [fx_menu_ids+ebp], 63
-    jne .exit
+    movzx eax, byte [fx_menu_ids+ebp]
+    call fx_menu_key
+    test esi, esi
+    jz .next
+    call strlen
+    shl ecx, 4
     mov eax, [fx_menu_w]
-    sub eax, 232
-    mov esi, fx_restore_key
-    call fx_text
-.exit:
-    cmp byte [fx_menu_ids+ebp], 71
-    jne .disk
-    mov eax, [fx_menu_w]
-    sub eax, 136
-    mov esi, s_k_e
-    call fx_text
-.disk:
-    cmp byte [fx_menu_ids+ebp], 70
-    jne .next
-    mov eax, [fx_menu_w]
-    sub eax, 136
-    mov esi, s_k_d
+    sub eax, ecx
+    sub eax, 12
     call fx_text
 .next:
     inc ebp
@@ -717,8 +700,6 @@ fx_press:
     je fx_query_press
     cmp al, 182
     je .find
-    cmp al, 183
-    je .restore
     cmp al, 184
     je .askempty
     cmp al, 189
@@ -806,8 +787,6 @@ fx_press:
     mov byte [fx_menu], 0
     jmp .draw
 .search:
-    cmp byte [fl_view], 0
-    je .handled
     mov byte [fx_mode], 1
     mov byte [fx_menu], 0
     mov byte [fx_focus], 1
@@ -946,8 +925,19 @@ fx_key:
     mov byte [fx_menu], 0
     jmp .draw
 .query:
-    cmp al, 0x9E                      ; dedicated Ctrl+R+Tab event
-    je .restore
+    cmp byte [fx_mode], 2
+    jne .commands
+    cmp al, 0x9D
+    je .empty_trash_key
+    jmp .ordinary_tools_key
+.commands:
+    cmp al, 19                        ; Ctrl+S
+    je .search_key
+    cmp al, 0xB2                      ; Ctrl+Shift+S
+    je .sort_key
+    cmp al, 0xB1                      ; Ctrl+Shift+R
+    je .reverse_key
+.ordinary_tools_key:
     cmp byte [fx_mode], 0
     je .legacy
     cmp al, 5
@@ -982,11 +972,6 @@ fx_key:
 .down:inc dword [fx_scroll]
     call fx_clamp
     jmp .draw
-.restore:
-    cmp byte [fx_mode], 2
-    jne .handled
-    call fx_restore
-    jmp .handled
 .open:
     cmp byte [fx_mode], 2
     je .handled
@@ -994,6 +979,17 @@ fx_key:
     jmp .handled
 .delete:
     mov al, 64
+    call fx_press
+    jmp .handled
+.search_key:mov al, 60
+    jmp .command_key
+.sort_key:mov al, 61
+    jmp .command_key
+.reverse_key:mov al, 62
+    jmp .command_key
+.empty_trash_key:mov al, 65
+.command_key:
+    mov byte [d2_ctx], 0
     call fx_press
     jmp .handled
 .find:mov al, 182
@@ -1334,7 +1330,6 @@ fx_search_title db 'Search / selected disk',0
 fx_find_s db 'Find',0
 fx_trash_s db 'Trash',0
 fx_restore_s db 'Restore',0
-fx_restore_key db 'Ctrl + R + Tab',0
 fx_sort_s db 'Sort by',0
 fx_reverse_s db 'Reverse order',0
 fx_purge_s db 'Delete forever',0
@@ -1468,31 +1463,12 @@ fx_item_s db "item",0
 fx_result_s db "result",0
 fx_total_ru db 194,241,229,227,238,58,32,0
 ; Trash controls and context menus share the native button replay.
-fx_restore_label:
-    mov esi, fx_restore_s
-    jmp fx_button
 fx_trash_toolbar_hit:
-    cmp esi, [fx_restore_x]
-    jb .empty
-    mov eax, [fx_restore_x]
-    mov edx, 144
-    cmp byte [ui_ru], 0
-    je .restore_width
-    mov edx, 224
-.restore_width:
-    add eax, edx
-    cmp esi, eax
-    jae .back
-    mov al, 183
-    ret
-.empty:
     call fx_toolbar_x
     cmp esi, eax
     jb .back
-    mov edx, [fx_restore_x]
-    sub edx, 8
-    cmp esi, edx
-    jae .none
+    cmp esi, [fx_empty_right]
+    jae .back
     mov al, 184
     ret
 .back:cmp esi, 700
@@ -1523,10 +1499,10 @@ fx_trash_rclick:
     add eax, [fx_scroll]
     mov [fx_selected], eax
     mov byte [fx_context], 1
-    mov dword [fx_ctx_w], 396
+    mov dword [fx_ctx_w], 128
     cmp byte [ui_ru], 0
     je .item_width
-    mov dword [fx_ctx_w], 484
+    mov dword [fx_ctx_w], 208
 .item_width:
     mov dword [fx_ctx_n], 2
     jmp .position
@@ -1621,15 +1597,6 @@ fx_context_draw:
     jmp .label
 .empty:mov esi, fx_empty_s
 .label:xor edx, edx
-    call fx_text
-    cmp byte [fx_context], 1
-    jne .register
-    test ebp, ebp
-    jnz .register
-    mov eax, [fx_ctx_x]
-    add eax, [fx_ctx_w]
-    sub eax, 232
-    mov esi, fx_restore_key
     call fx_text
 .register:
     mov eax, [fx_ctx_x]
@@ -1729,6 +1696,69 @@ fx_ctx_y dd 0
 fx_ctx_w dd 0
 fx_ctx_h dd 0
 fx_ctx_n dd 0
-fx_restore_x dd 380
+fx_empty_right dd 372
 fx_system_s db 'System',0
 fx_empty_short db 206,247,232,241,242,232,242,252,0
+
+; Right-aligned native-size shortcut column, measured with translated labels.
+fx_menu_key:
+    mov esi, 0
+    cmp al, 60
+    je .search
+    cmp al, 61
+    je .sort
+    cmp al, 62
+    je .reverse
+    cmp al, 65
+    je .empty
+    cmp al, 70
+    je .disks
+    cmp al, 71
+    je .exit
+    ret
+.search:mov esi, fx_search_key
+    ret
+.sort:mov esi, fx_sort_key
+    ret
+.reverse:mov esi, fx_reverse_key
+    ret
+.empty:mov esi, fx_empty_key
+    ret
+.disks:mov esi, s_k_d
+    ret
+.exit:mov esi, s_k_e
+    ret
+fx_menu_measure:
+    pushad
+    mov dword [fx_menu_w], 264
+    xor ebp, ebp
+.row:
+    mov esi, [fx_menu_labels+ebp*4]
+    call strlen
+    shl ecx, 4
+    mov ebx, ecx
+    movzx eax, byte [fx_menu_ids+ebp]
+    call fx_menu_key
+    xor ecx, ecx
+    test esi, esi
+    jz .width
+    call strlen
+    shl ecx, 4
+    add ecx, 16
+.width:
+    add ecx, ebx
+    add ecx, 24
+    add ecx, 7
+    and ecx, -8
+    cmp ecx, [fx_menu_w]
+    jbe .next
+    mov [fx_menu_w], ecx
+.next:inc ebp
+    cmp ebp, [fx_menu_n]
+    jb .row
+    popad
+    ret
+fx_search_key db 'Ctrl+S',0
+fx_sort_key db 'Ctrl+Shift+S',0
+fx_reverse_key db 'Ctrl+Shift+R',0
+fx_empty_key db 'Ctrl+E+T',0

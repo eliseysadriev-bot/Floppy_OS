@@ -1032,13 +1032,50 @@ kbd_irq:
 .ne1:
     mov bl, al
     and bl, 0x7F
-    cmp bl, 0x13
-    jne .not_restore_r
-    mov bl, al
-    and bl, 0x80
-    xor bl, 0x80
-    mov [kbd_restore_r], bl
-.not_restore_r:
+    cmp bl, 0x14                      ; track T without changing normal key codes
+    jne .trash_check_e
+    test al, 0x80
+    setz byte [kbd_empty_t]
+.trash_check_e:
+    cmp al, 0x92                      ; E released: Ctrl+E alone still exits
+    je .trash_flush_e
+    cmp al, 0x12
+    je .trash_e_down
+    cmp al, 0x14
+    jne .trash_normal_key
+    cmp byte [kbd_empty_e], 1
+    jne .trash_normal_key
+    jmp .trash_scope_check
+.trash_e_down:
+    cmp byte [kbd_empty_e], 0
+    jne .e                            ; ignore repeated E while the chord is pending
+.trash_scope_check:
+    cmp byte [ctrl], 0
+    je .trash_normal_key
+    cmp byte [shift], 0
+    jne .trash_normal_key
+    cmp byte [alt], 0
+    jne .trash_normal_key
+    call kbd_empty_scope
+    jc .trash_normal_key
+    cmp byte [kbd_empty_t], 0
+    jne .trash_chord
+    mov byte [kbd_empty_e], 1
+    jmp .e
+.trash_chord:
+    mov byte [kbd_empty_e], 2
+    mov al, 0x9D                     ; Ctrl+E+T opens the System question
+    jmp .p2
+.trash_flush_e:
+    mov bl, [kbd_empty_e]
+    mov byte [kbd_empty_e], 0
+    cmp bl, 1
+    jne .e
+    call kbd_empty_scope
+    jc .e
+    mov al, 5
+    jmp .p2
+.trash_normal_key:
     mov bl, al
     and bl, 0x7F
     cmp bl, 0x2A
@@ -1055,13 +1092,6 @@ kbd_irq:
     jne .nt
     cmp byte [ctrl], 0
     je .nt
-    cmp byte [d2_files], 0
-    je .layout_tab
-    cmp byte [kbd_restore_r], 0
-    je .layout_tab
-    mov al, 0x9E
-    jmp .p2
-.layout_tab:
     xor byte [kb_ru], 1
     jmp .e
 .nt:cmp al, 0x39
@@ -1120,7 +1150,7 @@ kbd_irq:
     mov byte [ctrl], 1
     jmp .e
 .ct0:mov byte [ctrl], 0
-    jmp .e
+    jmp .trash_flush_e
 .at:test al, 0x80
     setz byte [alt]
 .e: mov al, 0x20
@@ -5284,7 +5314,8 @@ rb_old  db 0
 kq_r    db 0
 kq_w    db 0
 kq      equ KBSS + 0x700
-kbd_restore_r db 0
+kbd_empty_e db 0
+kbd_empty_t db 0
 m_btn   db 0
 btn_old db 0
 pressed db 0
@@ -5578,6 +5609,26 @@ ui_tr:
 %include "src/desktop/ru_dict.inc"
 cu_dyn  equ KBSS + 0x800
 cu_msk equ KBSS + 0x900              ; four masks per row, up to 19 * 4 rows
+; Only Trash owns Ctrl+E+T; all other apps keep their existing shortcuts.
+kbd_empty_scope:
+    cmp byte [d2_dlg], 0
+    jne .bad
+    cmp byte [d2_nm], 0
+    jne .bad
+    cmp byte [d2_err], 0
+    jne .bad
+    cmp byte [sv_who], 0
+    jne .bad
+    cmp byte [d2_files], 0
+    je .bad
+    cmp byte [fx_mode], 2
+    jne .bad
+    cmp byte [fx_modal], 0
+    jne .bad
+    clc
+    ret
+.bad:stc
+    ret
 %include "src/filesystems/fs3_tools.asm"
 %include "src/boot/bootmenu.asm"
 times 256 * 512 - ($ - $$) db 0

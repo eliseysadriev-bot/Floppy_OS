@@ -509,7 +509,7 @@ files_hit_legacy:
     mov eax, [ctx_y]
     cmp edi, eax
     jb .cx
-    add eax, 117
+    add eax, 155
     cmp edi, eax
     ja .cx
     mov eax, edi
@@ -520,9 +520,12 @@ files_hit_legacy:
 .r0:xor edx, edx
     mov ecx, 38
     div ecx
-    cmp eax, 2
-    jbe .q1
-    mov eax, 2
+    cmp eax, 3
+    jb .q1
+    cmp byte [fclip_ok], 0
+    je .z
+    mov al, 195                      ; Paste
+    ret
 .q1:cmp eax, 2
     je .q2
     add al, 190                         ; 190 Folder, 191 Notepad
@@ -716,6 +719,12 @@ files_press:
 .legacy:jmp files_press_legacy
 .return:ret
 files_press_legacy:
+    cmp al, 195
+    jne .not_context_paste
+    mov byte [d2_ctx], 0
+    call fl_fs3paste
+    ret
+.not_context_paste:
 .ordinary:
     cmp byte [d2_pr], 0
     jne pr_press
@@ -1277,9 +1286,9 @@ files_rclick:
     cmp dword [ctx_x], 664              ; меню Folder/Notepad/Paint выше и шире остальных
     jbe .xc
     mov dword [ctx_x], 664
-.xc:cmp dword [ctx_y], 476
+.xc:cmp dword [ctx_y], 440
     jbe .dr
-    mov dword [ctx_y], 476
+    mov dword [ctx_y], 440
  .dr:
     cmp byte [d2_ctx], 2
     je .create_width
@@ -1528,8 +1537,8 @@ ctx_menu3:
     mov eax, [ctx_y]
     add eax, 4
     mov [pc_y2], eax
-    RECTM [pc_x], [pc_y2], [ctx_w], 118, C_BLACK
-    RECTM [ctx_x], [ctx_y], [ctx_w], 118, C_BLACK
+    RECTM [pc_x], [pc_y2], [ctx_w], 156, C_BLACK
+    RECTM [ctx_x], [ctx_y], [ctx_w], 156, C_BLACK
     mov eax, [ctx_x]
     add eax, 2
     mov [pc_x], eax
@@ -1539,7 +1548,7 @@ ctx_menu3:
     mov eax, [ctx_w]
     sub eax, 4
     mov [pc_w], eax
-    RECTM [pc_x], [pc_y2], [pc_w], 114, C_WHITE
+    RECTM [pc_x], [pc_y2], [pc_w], 152, C_WHITE
     mov dword [r_c], C_BLACK
     mov eax, [ctx_x]
     add eax, 8
@@ -1554,6 +1563,13 @@ ctx_menu3:
     call draw_big
     add dword [t_y], 38
     mov esi, s_paintn
+    call draw_big
+    add dword [t_y], 38
+    mov esi, ctx_paste_label
+    cmp byte [fclip_ok], 0
+    jne .paste_enabled
+    mov dword [r_c], C_GRAY2
+.paste_enabled:
     call draw_big
     call ctx_register_rows
     popad
@@ -2813,6 +2829,9 @@ ctx_register_rows:
     cmp byte [d2_ctx], 2
     jne .height
     mov ebp, 38
+    mov eax, 152
+    cmp byte [fclip_ok], 0
+    jne .height
     mov eax, 114
 .height:
     xor edx, edx
@@ -2839,7 +2858,7 @@ ctx_register_rows:
 ctx_create_width:
     pushad
     mov dword [ctx_w], 128
-    mov ebp, 3
+    mov ebp, 4
     mov edi, ctx_create_labels
 .next:
     mov esi, [edi]
@@ -2854,4 +2873,5 @@ ctx_create_width:
     jnz .next
     popad
     ret
-ctx_create_labels dd s_folder,s_notepad,s_paintn
+ctx_create_labels dd s_folder,s_notepad,s_paintn,ctx_paste_label
+ctx_paste_label db "Paste",0
