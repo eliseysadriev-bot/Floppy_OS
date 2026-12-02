@@ -2829,3 +2829,10 @@ At the author's request, removed Ctrl+R+Tab and the Restore toolbar button. Rest
 
 2026-12-02: FloFile Paste and command shortcuts
 Added Paste to blank-space context menus inside an opened disk/folder, disabled until a file is copied. Added visible File-menu shortcuts: Ctrl+S Search, Ctrl+Shift+S Sort by, Ctrl+Shift+R Reverse order; Ctrl+E+T opens the native System Empty trash question. Ctrl+E alone remains Exit (in Trash it is dispatched when E/Ctrl is released, so the three-key chord cannot exit first). File menu widths are measured for translated labels and their shortcut columns.
+
+2026-12-02: Future FAT filesystem recognition
+The author requested teaching FSM to recognize FAT filesystems. Record this
+as a future compatibility task. The FAT12/FAT16/FAT32 variants, detection-only
+versus mounting/listing/reading/writing, and release scope remain to be agreed.
+Do not begin implementation until the behavior and supported variants have
+been discussed with the author.
