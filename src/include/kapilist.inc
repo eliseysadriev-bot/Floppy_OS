@@ -96,6 +96,27 @@ KAPI fs3sw_begin_new
 ; Shared press animation state for native/dialog/FloFile buttons (append-only).
 KAPI ui_button_state
 
-; FloFile cross-volume copy and FSM2 import.
+; FloFile cross-volume FSM3 copy.
 KAPI fs3_paste_from
 KAPI fs3_write_buffer
+
+; Validate FloItge document names (append-only ABI).
+KAPI is_sga_name
+
+; Buffered updates for app views.
+KAPI frame_begin
+KAPI frame_end
+KAPI ui_button_rect
+
+; Retained screen upload for apps with their own indexed pixel buffers.
+KAPI frame_copy
+KAPI frame_available
+
+; Respect the selected installation program set.
+KAPI app_require
+
+; FloFile catalog tools, append-only.
+KAPI fs3_tools_snapshot
+KAPI fs3_tools_mark
+KAPI fs3_tools_delete
+KAPI fs3_tools_stream

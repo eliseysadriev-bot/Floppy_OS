@@ -34,18 +34,19 @@ It's entirely up to you. I just don't want this project to remain in the shadows
 
 ## System
 
-- Custom FSM2 and FSM3 file systems
+- FSM3 on the three main disks and on virtual disks
 - Support for files, folders, and nested directories
 - Multi-block file storage in FSM3
 - Three main disks: C, O, and I
-- Virtual disks with a configurable size from 180 KiB to 32 MiB
+- Main volumes up to 64 MiB and configurable virtual volumes from 180 KiB to 32 MiB
 - FLOPSYS system folder on disk C containing system programs
 - Separate `.sys` program modules loaded by the bootloader
 - Disk management with formatting and space usage indicators
 - Protection against dangerous operations on system files and disks
 - File system integrity checks and error codes
-- Compatibility with older FSM2 disks
 - Scrollbars and sliders for content that does not fit on screen
+
+Existing FSM2 disk images require a backup and conversion before they can be used with this build.
 
 ## How to Run
 

@@ -1,19 +1,16 @@
-; Диски (ATA PIO), файловая система FSM2, виртуальные диски
+; ATA PIO and FSM3 physical and virtual volumes
 ; Подключается из kernel32.asm (%include)
 
-; диски (ATA PIO) и файловая система FSM2
 FS_NEW      equ 512                     ; здесь начинается файловая система
-FS_OLD      equ 64                      ; на старых дисках она была здесь
-FS_DIRN     equ 8
-FSM2_MAGIC  equ 0x324D5346
-FSM3_MAGIC  equ 0x334D5346             ; FSM3 first-stage volume format (read/write files disabled)
+FS_SMALL    equ 64                      ; header on small virtual volumes
+FSM3_MAGIC  equ 0x334D5346
 FS3_DIRN    equ 128                     ; 1024 entries, 64 bytes each
-; Stage 1: at most 32 MiB per FSM3 virtual volume. FAT keeps 32-bit
-; indices; the RAM cross-link detection bitmap covers 65,536 clusters.
-; This does NOT increase the per-file 4 MiB limit.
-FS3_MAX_SECTORS equ 65536              ; 32 * 1024 * 1024 / 512
+FS3_VDISK_MAX_SECTORS equ 65536          ; 32 MiB virtual volume
+FS3_MAX_SECTORS equ 131072               ; 64 MiB physical volume
 FS3_BITMAP_DWORDS equ FS3_MAX_SECTORS / 32
-FS2_BUF     equ 0x50000                 ; буферы файловой системы (свободная память)
+FS3_VDISK_KIND equ 3
+FS3_EXTENT  equ 0xFFFFFFFE              ; host FAT reservation for virtual sectors
+FS_HDR_BUF  equ 0x50000
 FAT_BUF     equ 0x50200
 DIR_BUF     equ 0x50400
 IDF_BUF     equ 0x50600
@@ -278,6 +275,7 @@ disk_init:
 .d: mov [cur_drive], bl
     call ata_identify
     jc .no
+    call hibernate_disk_geometry
     mov [dk_total + ebx * 4], eax
     mov byte [dk_present + ebx], 1
     jmp .n
@@ -291,256 +289,76 @@ disk_init:
     popad
     ret
 
- ; Header probe for coexistence with future FSM3. No disk writes here.
-; fs_state = 0 valid FSM2, 2 empty (both headers zero),
-;            3 FSM3 (not yet supported), 4 damaged/unknown, 5 I/O failure.
+; Mount only a checked FSM3 header on its expected sector.
+; fs_state: 2 blank, 3 mounted, 4 unknown/damaged, 5 I/O error.
 fs_mount:
     pushad
     mov byte [fs_ok], 0
-    mov byte [fs_state], 2
+    mov byte [fs_state], 5
     mov byte [fs3_seen], 0
-    mov eax, [cur_size]
-    test eax, eax
-    jz .primary
-    cmp eax, FS_NEW
-    jbe .small_volume                ; the standard header sector is outside this volume
-.primary:
-    mov eax, FS_NEW
-    call fs_try
-    jnc .found
-    ; Preserve the diagnosis from LBA 512. LBA 64 lies INSIDE the kernel
-    ; on a freshly built pm.img, so its nonzero contents are normal.
-    cmp byte [fs_state], 3           ; recognized FSM3: validate header/mirror, never fall back
-    je .fsm3
-.notfsm3:
-    cmp byte [fs_state], 5           ; I/O error: don't guess
-    je .out
-    mov al, [fs_state]
-    mov [fs_primary_state], al
-    mov eax, FS_OLD
-    call fs_try
-    jnc .found
-    cmp dword [cur_size], 0
-    je .restore_primary
-    cmp byte [fs_state], 3
-    je .fsm3
-.restore_primary:
-    mov al, [fs_primary_state]       ; LBA 64 is part of the kernel on the boot disk
-    mov [fs_state], al
-    jmp .out
-.small_volume:
-    mov eax, FS_OLD
-    call fs_try
-    jnc .found
-    cmp byte [fs_state], 3
-    jne .out
-.fsm3:
-    mov byte [fs3_seen], 1
-    call fs3_validate
-    jmp .out
-.found:
-    ; Validate all geometry before any FAT or directory access.
-    mov eax, [FS2_BUF + 4]          ; total sectors
-    test eax, eax
-    jz .damaged
-    movzx ebx, byte [cur_drive]
-    mov edx, [dk_total + ebx * 4]
-    cmp dword [cur_size], 0
-    je .limit
-    mov edx, [cur_size]
-.limit:
-    cmp eax, edx
-    ja .damaged
-    mov [fs_total], eax
-    mov ecx, [FS2_BUF + 8]          ; FAT start
-    test ecx, ecx
-    jz .damaged
-    cmp ecx, eax
-    jae .damaged
-    mov [fs_fat], ecx
-    mov edx, [FS2_BUF + 12]         ; FAT sector count
-    test edx, edx
-    jz .damaged
-    cmp edx, eax
-    jae .damaged
-    mov [fs_fatn], edx
-    add edx, ecx
-    jc .damaged
-    cmp edx, [FS2_BUF + 16]        ; directory starts immediately after FAT
-    jne .damaged
-    mov ecx, [FS2_BUF + 20]
-    cmp ecx, FS_DIRN               ; FSM2 currently supports exactly 8 directory sectors
-    jne .damaged
-    mov [fs_dirn], ecx
-    mov edx, [FS2_BUF + 16]
-    mov [fs_dir], edx
-    add edx, ecx
-    jc .damaged
-    cmp edx, [FS2_BUF + 24]
-    jne .damaged
-    cmp edx, [fs_total]
-    jae .damaged
-    mov [fsd_start], edx
-    mov eax, [fs_total]
-    sub eax, edx
-    mov [fs_nclus], eax
-    mov byte [fs_ok], 1
-    mov byte [fs_state], 0
-    jmp .out
-.damaged:
+    call fs_header_lba
+    mov ebx, FS_HDR_BUF
+    call lba_read
+    jc .out
     mov byte [fs_state], 4
+    cmp dword [FS_HDR_BUF], FSM3_MAGIC
+    je .validate
+    mov edi, FS_HDR_BUF
+    xor eax, eax
+    mov ecx, 128
+    cld
+    repe scasd
+    jne .out
+    mov byte [fs_state], 2
+    jmp .out
+.validate:
+    mov byte [fs3_seen], 1
+    inc eax
+    cmp eax, [FS_HDR_BUF + 44]
+    jne .out
+    call fs3_validate
 .out:
     popad
     ret
 
-; Probe one FSM header, eax = LBA. Carry set when not valid FSM2.
-fs_try:
-    push eax
-    push ebx
-    push ecx
-    push esi
-    mov ebx, FS2_BUF
-    call lba_read
-    jc .io
-    cmp dword [FS2_BUF], FSM2_MAGIC
-    je .yes
-    cmp dword [FS2_BUF], FSM3_MAGIC
-    jne .other
-    mov byte [fs_state], 3
-    jmp .no
-.other:
-    ; A genuinely empty header must be all zeros, not only zero magic.
-    mov esi, FS2_BUF
-    mov ecx, 128
-.check:
-    cmp dword [esi], 0
-    jne .unknown
-    add esi, 4
-    dec ecx
-    jnz .check
-    jmp .no
-.unknown:
-    cmp byte [fs_state], 3
-    je .no
-    mov byte [fs_state], 4
-    jmp .no
-.io:
-    mov byte [fs_state], 5
-.no:
-    pop esi
-    pop ecx
-    pop ebx
-    pop eax
-    stc
-    ret
-.yes:
-    pop esi
-    pop ecx
-    pop ebx
-    pop eax
-    clc
-    ret
-
-fs_format:
-    pushad
-    movzx ebx, byte [cur_drive]
-    mov eax, [dk_total + ebx * 4]
+fs_header_lba:
+    mov eax, FS_NEW
     cmp dword [cur_size], 0
-    je .tot
-    mov eax, [cur_size]
-.tot:
-    mov [fs_total], eax
-    mov edx, FS_NEW                    ; обычные диски
-    cmp eax, FS_NEW + 64
-    jae .base
-    mov edx, FS_OLD                    ; 180 КБ: служебная область с сектора 64
-    cmp eax, FS_OLD + 64
-    jb .fail
-.base:
-    mov [fs_fmtbase], edx
-    sub eax, edx
-    sub eax, 1 + FS_DIRN
-    add eax, 127
-    shr eax, 7
-    mov [fs_fatn], eax
-    mov eax, [fs_fmtbase]
-    inc eax
-    mov [fs_fat], eax
-    mov ebx, [fs_fat]
-    add ebx, [fs_fatn]
-    mov [fs_dir], ebx
-    mov dword [fs_dirn], FS_DIRN
-    add ebx, FS_DIRN
-    mov [fsd_start], ebx
-    mov edi, FS2_BUF
-    mov ecx, 128
-    xor eax, eax
-    rep stosd
-    mov eax, [fs_fat]
-    mov ecx, [fs_fatn]
-    add ecx, FS_DIRN
-.zero:
-    mov ebx, FS2_BUF
-    call lba_write
-    jc .fail
-    inc eax
-    dec ecx
-    jnz .zero
-    mov dword [FS2_BUF], FSM2_MAGIC
-    mov eax, [fs_total]
-    mov [FS2_BUF + 4], eax
-    mov eax, [fs_fat]
-    mov [FS2_BUF + 8], eax
-    mov eax, [fs_fatn]
-    mov [FS2_BUF + 12], eax
-    mov eax, [fs_dir]
-    mov [FS2_BUF + 16], eax
-    mov eax, [fs_dirn]
-    mov [FS2_BUF + 20], eax
-    mov eax, [fsd_start]
-    mov [FS2_BUF + 24], eax
-    mov eax, [fs_fmtbase]
-    mov ebx, FS2_BUF
-    call lba_write
-    jc .fail
-    mov eax, [fs_total]
-    sub eax, [fsd_start]
-    mov [fs_nclus], eax
-    mov byte [fs_ok], 1
-    call ata_flush
-    popad
-    clc
-    ret
-.fail:
-    popad
-    stc
+    je .done
+    cmp dword [cur_size], FS_NEW + 2 + FS3_DIRN + 2
+    jae .done
+    mov eax, FS_SMALL
+.done:
     ret
 
-; FSM3 v1 disk layout on an explicitly formatted VIRTUAL disk only.
-; 0 header, 1 header mirror, then FAT (32-bit cluster indices),
-; then 128 directory sectors (1024 entries of 64 bytes), then data.
-; Header fields: signature, total, fat_start, fat_n, dir_start,
-; dir_n, data_start, 1024, 64, version=3, xor checksum, mirror_lba.
-; A valid FSM3 is still READ-ONLY/UNAVAILABLE to old FSM2 applications.
-; Never set fs_ok=1 here until separate FSM3 file operations exist.
+; Format the selected volume; callers authorize the operation.
+; Write the mirror, then the primary. Sectors preceding the header are reserved.
 fs3_format:
     pushad
     mov eax, [cur_size]
     test eax, eax
-    jz .fail                            ; never format physical disks here
+    jnz .virtual
+    movzx ebx, byte [cur_drive]
+    cmp ebx, 3
+    jae .fail
+    mov eax, [dk_total + ebx * 4]
+    jmp .size
+.virtual:
+    cmp eax, FS3_VDISK_MAX_SECTORS
+    ja .fail
+.size:
     cmp eax, FS3_MAX_SECTORS
-    ja .fail                            ; reject volumes beyond checked bitmap capacity
+    ja .fail
     mov [fs_total], eax
-    mov edx, FS_NEW
-    cmp eax, FS_NEW + 2 + FS3_DIRN + 2
-    jae .base
-    mov edx, FS_OLD
-    cmp eax, FS_OLD + 2 + FS3_DIRN + 2
-    jb .fail
-.base:
-    mov [fs_fmtbase], edx
-    ; One 32-bit FAT entry per 512-byte data cluster.
+    call fs_header_lba
+    mov [fs_fmtbase], eax
+    mov edx, eax
+    mov eax, [fs_total]
     sub eax, edx
+    jc .fail
+    cmp eax, 2 + FS3_DIRN + 2
+    jb .fail
+    ; One 32-bit FAT entry per 512-byte data cluster.
     sub eax, 2 + FS3_DIRN
     add eax, 127
     shr eax, 7
@@ -554,9 +372,8 @@ fs3_format:
     cmp eax, [fs_total]
     jae .fail
     mov [fsd_start], eax
-    ; Clear the metadata first; confirmation path has already zeroed
-    ; every sector of the virtual disk before entering this function.
-    mov edi, FS2_BUF
+    ; Clear only the FAT and directory. The reserved prefix stays intact.
+    mov edi, FS_HDR_BUF
     xor eax, eax
     mov ecx, 128
     cld
@@ -565,52 +382,54 @@ fs3_format:
     mov ecx, [fs_fatn]
     add ecx, FS3_DIRN
 .clear:
-    mov ebx, FS2_BUF
+    mov ebx, FS_HDR_BUF
     call lba_write
     jc .fail
     inc eax
     dec ecx
     jnz .clear
-    mov dword [FS2_BUF], FSM3_MAGIC
+    mov dword [FS_HDR_BUF], FSM3_MAGIC
     mov eax, [fs_total]
-    mov [FS2_BUF + 4], eax
+    mov [FS_HDR_BUF + 4], eax
     mov eax, [fs_fat]
-    mov [FS2_BUF + 8], eax
+    mov [FS_HDR_BUF + 8], eax
     mov eax, [fs_fatn]
-    mov [FS2_BUF + 12], eax
+    mov [FS_HDR_BUF + 12], eax
     mov eax, [fs_dir]
-    mov [FS2_BUF + 16], eax
-    mov dword [FS2_BUF + 20], FS3_DIRN
+    mov [FS_HDR_BUF + 16], eax
+    mov dword [FS_HDR_BUF + 20], FS3_DIRN
     mov eax, [fsd_start]
-    mov [FS2_BUF + 24], eax
-    mov dword [FS2_BUF + 28], 1024
-    mov dword [FS2_BUF + 32], 64
-    mov dword [FS2_BUF + 36], 3
+    mov [FS_HDR_BUF + 24], eax
+    mov dword [FS_HDR_BUF + 28], 1024
+    mov dword [FS_HDR_BUF + 32], 64
+    mov dword [FS_HDR_BUF + 36], 3
     mov eax, [fs_fmtbase]
     inc eax
-    mov [FS2_BUF + 44], eax
+    mov [FS_HDR_BUF + 44], eax
     ; XOR checksum across the first ten 32-bit header fields.
     xor eax, eax
-    mov esi, FS2_BUF
+    mov esi, FS_HDR_BUF
     mov ecx, 10
 .xor:
     xor eax, [esi]
     add esi, 4
     dec ecx
     jnz .xor
-    mov [FS2_BUF + 40], eax
+    mov [FS_HDR_BUF + 40], eax
     ; Mirror first, primary last. Incomplete format is not accepted.
-    mov eax, [FS2_BUF + 44]
-    mov ebx, FS2_BUF
+    mov eax, [FS_HDR_BUF + 44]
+    mov ebx, FS_HDR_BUF
     call lba_write
     jc .fail
     mov eax, [fs_fmtbase]
-    mov ebx, FS2_BUF
+    mov ebx, FS_HDR_BUF
     call lba_write
     jc .fail
     call ata_flush
-    mov byte [fs_ok], 0
-    mov byte [fs_state], 3
+    jc .fail
+    call fs_mount
+    cmp byte [fs_state], 3
+    jne .fail
     popad
     clc
     ret
@@ -619,14 +438,13 @@ fs3_format:
     stc
     ret
 
-; Called when fs_try found an FSM3 signature. Validate layout and
-; checksum/mirror; leave fs_ok=0 so FSM2 writers cannot touch FSM3.
+; Validate FSM3 geometry and the matching checksum and mirror.
 fs3_validate:
     pushad
     mov byte [fs_ok], 0
     mov dword [fs3_probe_state], 4
-    mov eax, [FS2_BUF + 4]
-    cmp eax, FS_OLD + 2 + FS3_DIRN + 2
+    mov eax, [FS_HDR_BUF + 4]
+    cmp eax, FS_SMALL + 2 + FS3_DIRN + 2
     jb .bad
     cmp eax, FS3_MAX_SECTORS
     ja .bad                            ; oversized header: never touch its FAT
@@ -634,87 +452,89 @@ fs3_validate:
     mov edx, [dk_total + ebx * 4]
     cmp dword [cur_size], 0
     je .sz
+    cmp eax, FS3_VDISK_MAX_SECTORS
+    ja .bad
     mov edx, [cur_size]
 .sz:cmp eax, edx
     ja .bad
-    cmp dword [FS2_BUF + 20], FS3_DIRN
+    cmp dword [FS_HDR_BUF + 20], FS3_DIRN
     jne .bad
-    cmp dword [FS2_BUF + 28], 1024
+    cmp dword [FS_HDR_BUF + 28], 1024
     jne .bad
-    cmp dword [FS2_BUF + 32], 64
+    cmp dword [FS_HDR_BUF + 32], 64
     jne .bad
-    cmp dword [FS2_BUF + 36], 3
+    cmp dword [FS_HDR_BUF + 36], 3
     jne .bad
-    mov eax, [FS2_BUF + 44]
+    mov eax, [FS_HDR_BUF + 44]
     inc eax
-    cmp eax, [FS2_BUF + 8]
+    cmp eax, [FS_HDR_BUF + 8]
     jne .bad                           ; mirror + 1 == FAT start
-    mov ecx, [FS2_BUF + 12]
+    mov ecx, [FS_HDR_BUF + 12]
     test ecx, ecx
     jz .bad
     add eax, ecx
     jc .bad
-    cmp eax, [FS2_BUF + 16]
+    cmp eax, [FS_HDR_BUF + 16]
     jne .bad
     add eax, FS3_DIRN
     jc .bad
-    cmp eax, [FS2_BUF + 24]
+    cmp eax, [FS_HDR_BUF + 24]
     jne .bad
-    cmp eax, [FS2_BUF + 4]
+    cmp eax, [FS_HDR_BUF + 4]
     jae .bad
     ; One 32-bit FAT entry per data cluster. Refuse headers whose FAT
     ; cannot describe the full declared data region.
-    mov edx, [FS2_BUF + 4]
-    sub edx, [FS2_BUF + 24]
-    mov ecx, [FS2_BUF + 12]
+    mov edx, [FS_HDR_BUF + 4]
+    sub edx, [FS_HDR_BUF + 24]
+    mov ecx, [FS_HDR_BUF + 12]
     cmp ecx, 0x01FFFFFF          ; avoid overflow of FAT sectors * 128
     ja .bad
     shl ecx, 7
     cmp edx, ecx
     ja .bad
-    mov eax, [FS2_BUF + 44]
-    cmp eax, FS_OLD + 1
+    mov eax, [FS_HDR_BUF + 44]
+    cmp eax, FS_SMALL + 1
     jb .bad
     cmp eax, FS_NEW + 1
     je .checksum
-    cmp eax, FS_OLD + 1
+    cmp eax, FS_SMALL + 1
     jne .bad
 .checksum:
     xor edx, edx
-    mov esi, FS2_BUF
+    mov esi, FS_HDR_BUF
     mov ecx, 10
 .xor:
     xor edx, [esi]
     add esi, 4
     dec ecx
     jnz .xor
-    cmp edx, [FS2_BUF + 40]
+    cmp edx, [FS_HDR_BUF + 40]
     jne .bad
-    mov eax, [FS2_BUF + 44]
+    mov eax, [FS_HDR_BUF + 44]
     mov ebx, FAT_BUF
     call lba_read
     jc .io
-    mov esi, FS2_BUF
+    mov esi, FS_HDR_BUF
     mov edi, FAT_BUF
     mov ecx, 12
     repe cmpsd
     jne .bad
-    ; Floppy_146: expose validated FSM3 geometry to the read-only
-    ; catalog inspector. FSM2 writers remain disabled (fs_ok=0).
-    mov eax, [FS2_BUF + 4]
+    ; Publish geometry only when both headers match.
+    mov eax, [FS_HDR_BUF + 4]
     mov [fs_total], eax
-    mov eax, [FS2_BUF + 8]
+    mov eax, [FS_HDR_BUF + 8]
     mov [fs_fat], eax
-    mov eax, [FS2_BUF + 12]
+    mov eax, [FS_HDR_BUF + 12]
     mov [fs_fatn], eax
-    mov eax, [FS2_BUF + 16]
+    mov eax, [FS_HDR_BUF + 16]
     mov [fs_dir], eax
     mov dword [fs_dirn], FS3_DIRN
-    mov eax, [FS2_BUF + 24]
+    mov eax, [FS_HDR_BUF + 24]
     mov [fsd_start], eax
     mov edx, [fs_total]
     sub edx, eax
     mov [fs_nclus], edx
+    mov byte [fs_ok], 1
     mov dword [fs3_probe_state], 3
     jmp .done
 .io:mov dword [fs3_probe_state], 5
@@ -733,6 +553,8 @@ fs_setdisk:
     push edx
     mov byte [lst_st], 0
     movzx ebx, al
+    cmp ebx, DT_N
+    jae .nod
     imul ebx, DT_ESZ
     add ebx, dtab
     cmp byte [ebx], 0
@@ -750,6 +572,7 @@ fs_setdisk:
     call fs_mount
     cmp byte [fs_ok], 1
     jne .nofs
+    mov byte [lst_st], 3
     pop edx
     pop eax
     pop ebx
@@ -982,599 +805,204 @@ streq:                                  ; esi, edi -> al = 1, если стро�
     pop esi
     ret
 
-; После dir_find: al = номер найденной записи + 1 (так нумеруются папки)
+; Compatibility for the KAPI directory entry used by built-in modules.
+; It keeps the in-memory name/type/size layout used by their GUI.
+; Disk reads and writes always use the native 64-byte FSM3 entry.
 dir_last_id:
-    push edx
-    mov eax, [f_dlba]
-    sub eax, [fs_dir]
-    shl eax, 4
-    mov edx, edi
-    sub edx, DIR_BUF
-    shr edx, 5
-    lea eax, [eax + edx + 1]
-    pop edx
+    mov eax, [dir_found_id]
     ret
 
-; Найти файл esi. Нашли: edi = запись в DIR_BUF, [f_dlba] = её сектор. CF = нет такого
 dir_find:
+    push eax
     push ebx
     push ecx
     push edx
-    mov dword [f_i], 0
-.sec:
-    mov eax, [f_i]
-    cmp eax, [fs_dirn]
-    jae .no
-    add eax, [fs_dir]
-    mov [f_dlba], eax
-    mov ebx, DIR_BUF
-    call lba_read
-    jc .no
-    mov edi, DIR_BUF
-    mov ecx, 16
-.e: cmp byte [edi], 0
-    je .next
-    mov al, [edi + 25]
-    cmp al, [fs_par]
-    jne .next
-    call streq
-    test al, al
-    jnz .yes
-.next:
-    add edi, 32
-    dec ecx
-    jnz .e
-    inc dword [f_i]
-    jmp .sec
-.yes:
-    pop edx
-    pop ecx
-    pop ebx
-    clc
-    ret
-.no:pop edx
-    pop ecx
-    pop ebx
-    stc
-    ret
-
-; Пустая запись. CF = каталог полон
-dir_free:
-    push ebx
-    push ecx
-    push edx
-    mov dword [f_i], 0
-.sec:
-    mov eax, [f_i]
-    cmp eax, [fs_dirn]
-    jae .no
-    add eax, [fs_dir]
-    mov [f_dlba], eax
-    mov ebx, DIR_BUF
-    call lba_read
-    jc .no
-    mov edi, DIR_BUF
-    mov ecx, 16
-.e: cmp byte [edi], 0
-    je .yes
-    add edi, 32
-    dec ecx
-    jnz .e
-    inc dword [f_i]
-    jmp .sec
-.yes:
-    pop edx
-    pop ecx
-    pop ebx
-    clc
-    ret
-.no:pop edx
-    pop ecx
-    pop ebx
-    stc
-    ret
-
-dir_write:
-    push eax
-    push ebx
-    mov eax, [f_dlba]
-    mov ebx, DIR_BUF
-    call lba_write
-    pop ebx
-    pop eax
-    ret
-
-; Удалить файл esi. CF = нет такого
-file_delete:
-    cmp byte [fs_state], 3
-    je fs3_delete_root
-    push eax
-    push ecx
-    push edi
-    call dir_find
-    jc .no
-    mov eax, [edi + 20]
-    mov [f_first], eax
-    mov ecx, 8
+    push esi
+    movzx eax, byte [fs_par]
+    push dword [fs3_folder_id]
+    cmp dword [fs3_folder_id], 0
+    jne .lookup
+    mov [fs3_folder_id], eax
+.lookup:
+    call fs3o_find
+    jc .done
+    cmp byte [edi + 24], FS3_VDISK_KIND
+    je .missing
+    inc eax
+    mov [dir_found_id], eax
+    mov esi, edi
+    mov edi, dir_view_entry
+    mov ecx, 6
+    cld
+    rep movsd
     xor eax, eax
-    rep stosd
-    call dir_write
-    jc .no
-    mov eax, [f_first]
-    call fat_free
-    pop edi
-    pop ecx
-    pop eax
-    clc
-    ret
-.no:pop edi
-    pop ecx
-    pop eax
-    stc
-    ret
-
-; Записать файл esi: данные в DATA_BUF, размер ecx. Есть такой - заменить. CF = ошибка
-file_write:
-    ; FSM3 has a separate, restricted copy-on-write path. Never use FSM2 code.
-    cmp byte [fs_state], 3
-    je fs3_write_root
-    pushad
-    mov [f_size], ecx
-    cmp ecx, 262144
-    ja .fail
-    mov [f_nameptr], esi
-    mov eax, ecx
-    add eax, 511
-    shr eax, 9
-    mov [f_n], eax
-    call dir_find
-    jc .newfile
-    mov [f_ent], edi
-    mov eax, [edi + 20]
-    call fat_free
-    jmp .alloc
-.newfile:
-    call dir_free
-    jc .fail
-    mov [f_ent], edi
-    mov esi, [f_nameptr]
-    ; FSM2 file records have 15 name bytes at offsets 0..14.
-    ; Offset 15 is the file-type byte (0 for files), which also acts
-    ; as a terminator for a full 15-character filename.
-    mov ecx, 15
-.cp:lodsb
-    test al, al
-    jz .cpe
-    stosb
-    loop .cp
-.cpe:
-    mov byte [edi], 0
-    mov edi, [f_ent]
-    mov al, [fs_par]
-    mov [edi + 25], al
-    mov byte [edi + 24], 0
-    mov byte [edi + 15], 0
-    call fs_now                         ; дата создания
+    stosd
+    stosd
+    mov edi, dir_view_entry
+    cmp byte [esi], 2
+    sete byte [edi + 15]
+    mov ax, [esi + 4]
     mov [edi + 26], ax
-    shr eax, 16
+    mov al, [esi + 6]
     mov [edi + 28], al
-.alloc:
-    mov dword [f_first], 0xFFFFFFFF
-    mov dword [f_prev], 0xFFFFFFFF
-    mov dword [f_k], 0
-.next:
-    mov eax, [f_k]
-    cmp eax, [f_n]
-    jae .done
-    call fat_alloc
-    jc .nospace
-    mov [f_cur], eax
-    cmp dword [f_prev], 0xFFFFFFFF
-    jne .link
-    mov [f_first], eax
-    jmp .data
-.link:
-    mov edx, eax
-    mov eax, [f_prev]
-    call fat_set
-    jc .fail
-.data:
-    mov eax, [f_k]
-    shl eax, 9
-    lea ebx, [DATA_BUF + eax]
-    mov eax, [f_cur]
-    add eax, [fsd_start]
-    call lba_write
-    jc .fail
-    mov eax, [f_cur]
-    mov [f_prev], eax
-    inc dword [f_k]
-    jmp .next
-.done:
-    mov edi, [f_ent]
-    mov eax, [f_size]
-    mov [edi + 16], eax
-    mov eax, [f_first]
-    mov [edi + 20], eax
-    call fs_now                         ; дата последнего изменения
+    mov ax, [esi + 8]
     mov [edi + 29], ax
-    shr eax, 16
+    mov al, [esi + 10]
     mov [edi + 31], al
-    call dir_write
-    jc .fail
-    call ata_flush
-    popad
     clc
-    ret
-.nospace:
-    mov eax, [f_first]
-    call fat_free
-    mov edi, [f_ent]
-    mov ecx, 8
-    xor eax, eax
-    rep stosd
-    call dir_write
-.fail:
-    popad
+    jmp .done
+.missing:
     stc
-    ret
-
-; Прочитать файл esi в DATA_BUF. eax = размер. CF = нет такого
-file_read:
-    ; FSM3 reader is independent of the legacy 32-byte FSM2 directory.
-    ; A recognized FSM3 volume is never passed to the FSM2 reader.
-    cmp byte [fs_state], 3
-    je fs3_file_read
-    push ebx
-    push ecx
-    push edx
-    push edi
-    call dir_find
-    jc .no
-    mov eax, [edi + 16]
-    mov [f_size], eax
-    mov eax, [edi + 20]
-    mov [f_cur], eax
-    mov dword [f_k], 0
-.l: mov eax, [f_cur]
-    cmp eax, 0xFFFFFFFF
-    je .done
-    cmp eax, [fs_nclus]
-    jae .done
-    cmp dword [f_k], 512
-    jae .done
-    mov eax, [f_k]
-    shl eax, 9
-    lea ebx, [DATA_BUF + eax]
-    mov eax, [f_cur]
-    add eax, [fsd_start]
-    call lba_read
-    jc .no
-    mov eax, [f_cur]
-    call fat_get
-    jc .no
-    mov [f_cur], eax
-    inc dword [f_k]
-    jmp .l
 .done:
-    mov ebx, [f_size]
-    mov byte [DATA_BUF + ebx], 0
-    mov eax, [f_size]
-    pop edi
+    pop dword [fs3_folder_id]
+    pop esi
     pop edx
     pop ecx
     pop ebx
-    clc
+    pop eax
     ret
-.no:pop edi
-    pop edx
-    pop ecx
-    pop ebx
+
+dir_view_entry: times 32 db 0
+dir_found_id dd 0
+
+%macro FS_PARENT_CALL 2
+%1:
+    push dword [fs3_folder_id]
+    push eax
+    cmp dword [fs3_folder_id], 0
+    jne %%ready
+    movzx eax, byte [fs_par]
+    mov [fs3_folder_id], eax
+%%ready:
+    pop eax
+    call %2
+    pop dword [fs3_folder_id]
+    ret
+%endmacro
+
+FS_PARENT_CALL file_delete, fs3_delete_root
+FS_PARENT_CALL file_read, fs3_file_read
+FS_PARENT_CALL file_write, fs_write_data
+FS_PARENT_CALL dir_mkdir, fs3_mkdir_root
+FS_PARENT_CALL dir_rename, fs3_rename_root
+
+fs_write_data:
+    pushad
+    cmp ecx, 262143
+    ja .bad
+    mov ebp, ecx
+    call fs3o_find
+    setnc dl
+    jnc .write
+    cmp eax, -1
+    jne .bad
+.write:
+    mov ecx, ebp
+    mov edi, DATA_BUF
+    call fs3_write_buffer
+    popad
+    ret
+.bad:
+    popad
     stc
     ret
 
-; Список файлов диска al в буфер edi (по 16 байт): lst_n - сколько, lst_st - состояние
+dir_has_child:
+    pushad
+    movzx ebp, al
+    xor eax, eax
+.loop:
+    call fs3_dir_read
+    jc .has
+    cmp byte [edi + 24], 0
+    je .next
+    cmp [edi + 26], bp
+    je .has
+.next:
+    inc eax
+    cmp eax, 1024
+    jb .loop
+    popad
+    clc
+    ret
+.has:
+    popad
+    stc
+    ret
+
+; List 32 visible entries and their full 16-bit directory IDs.
 fs_list:
     pushad
     mov [f_lbuf], edi
     mov byte [lst_n], 0
     call fs_setdisk
-    jnc .fsm2
-    ; Floppy_148: FSM3 is not writable via the legacy APIs, but its
-    ; validated root directory can be previewed read-only in FloFile.
-    cmp byte [fs_state], 3
-    jne .out
-    cmp dword [lst_ext], 0          ; never expose preview to Save/Open dialogs
-    jne .out
+    jc .done
     call fs3_preview_root
-    jmp .out
-.fsm2:
-    mov byte [f_pass], 0                ; проход 0 - папки, проход 1 - файлы
-.pass:
-    mov dword [f_ls], 0
-.sec:
-    mov eax, [f_ls]
-    cmp eax, [fs_dirn]
-    jae .endp
-    add eax, [fs_dir]
-    mov ebx, DIR_BUF
-    call lba_read
-    jc .out
-    mov edi, DIR_BUF
-    mov ecx, 16
-.e: cmp byte [edi], 2
-    jb .n
-    mov al, [edi + 25]                  ; только то, что лежит в текущей папке
-    cmp al, [fs_par]
-    jne .n
-    cmp byte [edi + 15], 1
-    je .isf
-    cmp byte [f_pass], 0
-    je .n
-    xor ebx, ebx
-.len:
-    cmp byte [edi + ebx], 0
-    je .gl
-    inc ebx
-    cmp ebx, 16            ; accept 15-char FSM2 filenames (NUL/type at +15)
-    jb .len
-    jmp .n
-.gl:mov edx, [lst_ext]                  ; 0 - любой файл, иначе нужное расширение (dword)
-    test edx, edx
-    jz .ok
-    cmp ebx, 5
-    jb .n
-    mov eax, [edi + ebx - 4]
-    cmp edx, 2                          ; 2 - открытие в FloText: .txt и .sec
-    jne .n2
-    cmp eax, 0x7478742E
-    je .ok
-    cmp eax, 0x6365732E
-    je .ok
-    jmp .n
-.n2:cmp edx, 1                          ; 1 - открытие в itge: .sga, .pcf и .txt
-    jne .one
-    cmp eax, 0x6167732E
-    je .ok
-    cmp eax, 0x6663702E
-    je .ok
-    cmp eax, 0x7478742E
-    je .ok
-    jmp .n
-.one:
-    cmp eax, edx
-    jne .n
-    jmp .ok
-.isf:
-    cmp byte [f_pass], 0
-    jne .n
-    cmp byte [lst_dirs], 0              ; в диалогах Save/Open папки показывает lst_dirs
-    jne .ok
-    cmp dword [lst_ext], 0
-    jne .n
-.ok:
-    cmp byte [lst_n], 32
-    jae .n
-    push ecx
-    push edi
-    movzx eax, byte [lst_n]
-    mov edx, 16
-    sub edx, ecx
-    mov ebx, [f_ls]
-    shl ebx, 4
-    add edx, ebx
-    inc edx                             ; номер записи + 1 - это номер папки
-    mov [lst_ids + eax], dl
-    shl eax, 4
-    add eax, [f_lbuf]
-    mov esi, edi
-    mov edi, eax
-    mov ecx, 16
-    rep movsb
-    pop edi
-    pop ecx
-    inc byte [lst_n]
-.n: add edi, 32
-    dec ecx
-    jnz .e
-    inc dword [f_ls]
-    jmp .sec
-.endp:
-    inc byte [f_pass]
-    cmp byte [f_pass], 2
-    jb .pass
-.out:
+.done:
     popad
     ret
 
-; Создать папку esi в текущей папке (fs_par). CF = такая уже есть или нет места
-dir_mkdir:
-    cmp byte [fs_state], 3
-    je fs3_mkdir_root
-    pushad
-    mov [f_nameptr], esi
-    call dir_find
-    jnc .bad
-    call dir_free
-    jc .bad
-    mov [f_ent], edi
-    mov esi, [f_nameptr]
-    mov ecx, 14
-.cp:lodsb
-    test al, al
-    jz .cpe
-    stosb
-    loop .cp
-.cpe:
-    mov edi, [f_ent]
-    mov byte [edi + 15], 1
-    mov byte [edi + 24], 1
-    mov al, [fs_par]
-    mov [edi + 25], al
-    mov dword [edi + 16], 0
-    mov dword [edi + 20], 0xFFFFFFFF
-    call fs_now
-    mov [edi + 26], ax
-    mov [edi + 29], ax
-    shr eax, 16
-    mov [edi + 28], al
-    mov [edi + 31], al
-    call dir_write
-    jc .bad
-    popad
-    clc
-    ret
-.bad:
-    popad
-    stc
-    ret
-
-; Переименовать esi в edx (в текущей папке). CF = новое имя занято или старого нет
-dir_rename:
-    cmp byte [fs_state], 3
-    je fs3_rename_root
-    pushad
-    mov [f_nameptr], esi
-    mov [f_nameptr2], edx
-    mov esi, edx
-    call dir_find
-    jnc .bad
-    mov esi, [f_nameptr]
-    call dir_find
-    jc .bad
-    mov [f_ent], edi
-    xor eax, eax
-    mov ecx, 15
-    rep stosb
-    mov edi, [f_ent]
-    mov esi, [f_nameptr2]
-    mov ecx, 14
-.cp:lodsb
-    test al, al
-    jz .cpe
-    stosb
-    loop .cp
-.cpe:
-    call dir_write
-    jc .bad
-    popad
-    clc
-    ret
-.bad:
-    popad
-    stc
-    ret
-
-; Есть ли в папке al что-нибудь. CF = есть
-dir_has_child:
-    pushad
-    mov [f_pid], al
-    mov dword [f_i], 0
-.sec:
-    mov eax, [f_i]
-    cmp eax, [fs_dirn]
-    jae .no
-    add eax, [fs_dir]
-    mov ebx, DIR_BUF
-    call lba_read
-    jc .no
-    mov edi, DIR_BUF
-    mov ecx, 16
-.e: cmp byte [edi], 0
-    je .n
-    mov al, [edi + 25]
-    cmp al, [f_pid]
-    je .yes
-.n: add edi, 32
-    dec ecx
-    jnz .e
-    inc dword [f_i]
-    jmp .sec
-.yes:
-    popad
-    stc
-    ret
-.no:popad
-    clc
-    ret
-
-; Узнать у каждого диска, сколько места и сколько свободно
+; Inspect present disks and initialize only blank physical disk images.
 fs_pc_scan:
     pushad
     xor ebp, ebp
-.d:
+.disk:
     mov eax, ebp
     call fs_setdisk
-    jc .bad
-.ok2:
-    mov byte [pc_st + ebp], 0
-    call fat_count_free
-    mov [pc_free + ebp * 4], eax
-    ; FAT entry 0 is reserved and never counts as user capacity.
-    ; fat_count_free already skips entry 0. Keep denominators consistent.
-    mov eax, [fs_nclus]
-    test eax, eax
-    jz .tot_zero_legacy
-    dec eax
-.tot_zero_legacy:
-    mov [pc_tot + ebp * 4], eax
-    jmp .n
-.bad:
-    ; A recognized FSM3 volume has a valid header; verify its entire catalog
-    ; before exposing the ordinary used/free capacity indicator.  Damaged
-    ; catalogs must never be treated as formatted or mounted writable.
-    cmp byte [lst_st], 3
-    jne .legacy
-    call fs3_catalog_count
-    jc .fs3bad
-    mov byte [pc_st + ebp], 0
-    call fat_count_free
-    mov [pc_free + ebp * 4], eax
-    ; FAT entry 0 is reserved and never counts as user capacity.
-    ; fat_count_free already skips entry 0. Keep denominators consistent.
-    mov eax, [fs_nclus]
-    test eax, eax
-    jz .tot_zero_fsm3
-    dec eax
-.tot_zero_fsm3:
-    mov [pc_tot + ebp * 4], eax
-    jmp .n
-.fs3bad:
-    mov byte [pc_st + ebp], 4
-    mov dword [pc_free + ebp * 4], 0
-    mov dword [pc_tot + ebp * 4], 0
-    jmp .n
-.legacy:
-    ; Never format unknown, damaged or I/O-failed disks.
-    ; Fresh pm.img needs first-time setup: allow only the physical boot
-    ; disk C with both filesystem header sectors completely zero.
-    cmp ebp, 0
-    jne .b2
+    jnc .count
     cmp byte [lst_st], 2
-    jne .b2
+    jne .unavailable
+    cmp ebp, 3
+    jae .unavailable
     cmp byte [sys_dsk], 0
-    jne .b2
-    cmp byte [dk_present], 1
-    jne .b2
-    cmp dword [cur_size], 0
-    jne .b2
-    call fs_format
-    jc .b2
+    jne .unavailable
+    cmp ebp, 0
+    je .blank_c
     xor eax, eax
-    call fs_setdisk
-    jnc .ok2
-.b2:
+    mov ebx, FS_HDR_BUF
+    call lba_read
+    jc .unavailable
+    mov edi, FS_HDR_BUF
+    xor eax, eax
+    mov ecx, 128
+    cld
+    repe scasd
+    jne .unavailable
+    mov eax, FS_SMALL
+    mov ebx, FS_HDR_BUF
+    call lba_read
+    jc .unavailable
+    xor eax, eax
+    mov edi, FS_HDR_BUF
+    mov ecx, 128
+    repe scasd
+    jne .unavailable
+.blank_c:
+    call fs3_format
+    jc .unavailable
+.count:
+    call fs3_catalog_count
+    jc .damaged
+    mov byte [pc_st + ebp], 0
+    call fat_count_free
+    mov [pc_free + ebp * 4], eax
+    mov eax, [fs_nclus]
+    dec eax
+    mov [pc_tot + ebp * 4], eax
+    jmp .next
+.damaged:
+    mov byte [lst_st], 4
+.unavailable:
     mov al, [lst_st]
     mov [pc_st + ebp], al
     mov dword [pc_free + ebp * 4], 0
     mov dword [pc_tot + ebp * 4], 0
-.n:
+.next:
     inc ebp
     cmp ebp, DT_N
-    jb .d
+    jb .disk
     popad
     ret
-
 
 ; виртуальные диски
 ; Запись в таблице dtab (12 байт): буква, диск ATA, начало (сектор), размер в секторах (0 - настоящий диск)
@@ -1686,59 +1114,47 @@ fat_mark_range:
     stc
     ret
 
-; Просмотреть каталог текущего диска и занести виртуальные диски в таблицу
+; Expose validated contiguous virtual volumes from a physical host.
 scan_dir:
     pushad
-    mov dword [f_i], 0
-.sec:
-    mov eax, [f_i]
-    cmp eax, [fs_dirn]
-    jae .done
-    add eax, [fs_dir]
-    mov ebx, DIR_BUF
-    call lba_read
+    call fs3_catalog_count
     jc .done
-    mov esi, DIR_BUF
-    mov ecx, 16
-.e: cmp byte [esi], 1
-    jne .n
-    mov edi, dtab + 3 * DT_ESZ
-    mov edx, DT_N - 3
-.f: cmp byte [edi], 0
+    xor ebp, ebp
+.sector:
+    mov eax, ebp
+    call fs3_dir_read
+    jc .done
+    mov ecx, 8
+.entry:
+    cmp byte [edi + 24], FS3_VDISK_KIND
+    jne .next
+    mov esi, dtab
+    mov edx, DT_N
+.find:
+    mov al, [edi]
+    cmp al, [esi]
+    je .next
+    cmp byte [esi], 0
     je .put
-    add edi, DT_ESZ
+    add esi, DT_ESZ
     dec edx
-    jnz .f
-    jmp .n
+    jnz .find
+    jmp .done
 .put:
-    ; A virtual disk is a contiguous extent inside the host FSM2 data
-    ; area. Validate the entire extent before exposing it in dtab.
-    ; The host may be a user-supplied image with stale metadata.
-    mov eax, [esi + 20]                ; starting host cluster
-    test eax, eax
-    jz .n
-    cmp eax, [fs_nclus]
-    jae .n
-    mov ebx, [esi + 16]                ; size in sectors; ECX counts directory slots
-    test ebx, ebx
-    jz .n
-    mov edx, [fs_nclus]
-    sub edx, eax                       ; remaining host data sectors
-    cmp ebx, edx
-    ja .n
-    mov al, [esi + 1]
-    mov [edi], al
+    mov [esi], al
     mov al, [cur_drive]
-    mov [edi + 1], al
-    mov eax, [esi + 20]
+    mov [esi + 1], al
+    mov eax, [edi + 20]
     add eax, [fsd_start]
-    mov [edi + 2], eax
-    mov [edi + 6], ebx
-.n: add esi, 32
-    dec ecx
-    jnz .e
-    inc dword [f_i]
-    jmp .sec
+    mov [esi + 2], eax
+    mov eax, [edi + 16]
+    mov [esi + 6], eax
+.next:
+    add edi, 64
+    loop .entry
+    add ebp, 8
+    cmp ebp, 1024
+    jb .sector
 .done:
     popad
     ret
@@ -1800,36 +1216,43 @@ try_host:
     call fs_mount
     cmp byte [fs_ok], 1
     jne .no
-    call dir_free
+    call fs3_catalog_count
     jc .no
-    mov [f_ent], edi
+    call fs3o_free
+    jc .no
+    mov [fs_vslot], eax
     mov ecx, [f_vsize]
     call fat_find_run
     jc .no
     mov eax, [f_start]
+    add eax, [fsd_start]
+    mov [cur_base], eax
+    mov eax, [f_vsize]
+    mov [cur_size], eax
+    call fs3_format
+    pushfd
+    mov dword [cur_base], 0
+    mov dword [cur_size], 0
+    call fs_mount
+    popfd
+    jc .no
+    mov eax, [f_start]
     mov ecx, [f_vsize]
-    mov edx, 0xFFFFFFFE
+    mov edx, FS3_EXTENT
     call fat_mark_range
     jc .no
-    mov edi, [f_ent]
-    push edi
-    mov ecx, 8
-    xor eax, eax
-    cld
-    rep stosd
-    pop edi
-    mov byte [edi], 1
-    mov al, [f_name]
-    mov [edi + 1], al
-    mov eax, [f_vsize]
-    mov [edi + 16], eax
-    mov eax, [f_start]
-    mov [edi + 20], eax
-    mov eax, [f_dlba]
-    mov ebx, DIR_BUF
-    call lba_write
+    mov eax, [fs_vslot]
+    call fs3_dir_read
     jc .no
-    clc
+    mov dl, [f_name]
+    mov [edi], dl
+    mov byte [edi + 24], FS3_VDISK_KIND
+    mov edx, [f_vsize]
+    mov [edi + 16], edx
+    mov edx, [f_start]
+    mov [edi + 20], edx
+    call fs3o_commit
+    jc .no
     jmp .back
 .no:stc
 .back:
@@ -1892,40 +1315,42 @@ del_core:
     call fs_mount
     cmp byte [fs_ok], 1
     jne .back
-    mov dword [f_i], 0
-.sec:
-    mov eax, [f_i]
-    cmp eax, [fs_dirn]
-    jae .back
-    add eax, [fs_dir]
-    mov [f_dlba], eax
-    mov ebx, DIR_BUF
-    call lba_read
+    call fs3_catalog_count
     jc .back
-    mov esi, DIR_BUF
-    mov ecx, 16
-.e: cmp byte [esi], 1
-    jne .n
-    mov al, [f_name]
-    cmp [esi + 1], al
+    xor eax, eax
+.entry:
+    call fs3_dir_read
+    jc .back
+    cmp byte [edi + 24], FS3_VDISK_KIND
+    jne .next
+    mov dl, [f_name]
+    cmp [edi], dl
     je .hit
-.n: add esi, 32
-    dec ecx
-    jnz .e
-    inc dword [f_i]
-    jmp .sec
+.next:
+    inc eax
+    cmp eax, 1024
+    jb .entry
+    jmp .back
 .hit:
-    mov eax, [esi + 20]
-    mov ecx, [esi + 16]
+    mov edx, [edi + 20]
+    mov [f_start], edx
+    mov ecx, [edi + 16]
+    mov [f_vsize], ecx
     xor edx, edx
-    push esi
-    call fat_mark_range
-    pop esi
+    push eax
+    xor eax, eax
+    mov ecx, 16
+    cld
+    rep stosd
+    pop eax
+    call fs3o_commit
     jc .back
-    mov byte [esi], 0
-    mov eax, [f_dlba]
-    mov ebx, DIR_BUF
-    call lba_write
+    mov eax, [f_start]
+    mov ecx, [f_vsize]
+    xor edx, edx
+    call fat_mark_range
+    jc .back
+    call ata_flush
     jc .back
     mov byte [dc_ok], 1
 .back:
@@ -1945,8 +1370,7 @@ ata_base    dd 0
 dk_present  db 0, 0, 0
 dk_total    dd 0, 0, 0
 fs_ok       db 0
-fs_state    db 2                    ; 0 FSM2, 2 blank, 3 FSM3, 4 damaged, 5 I/O
-fs_primary_state db 2             ; status of modern LBA 512 before legacy fallback
+fs_state    db 2                    ; 2 blank, 3 FSM3, 4 damaged, 5 I/O
 lst_dirs    db 0
 lst_ext     dd 0                        ; какие файлы показывать: 0 - .txt и .pcf, иначе расширение (dword)
 fs_fmtbase  dd 0
@@ -1983,6 +1407,7 @@ f_run       dd 0
 f_start     dd 0
 f_name      db 0
 f_vsize     dd 0
+fs_vslot    dd 0
 
 ; Дата и время из CMOS одним числом (24 бита): год-2020 (4), месяц (4), день (5), час (5), минута (6)
 fs_now:

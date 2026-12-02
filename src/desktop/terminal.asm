@@ -3,10 +3,23 @@
 ; Номера в hit: 217 крестик, 218 заголовок, 219 квадрат в углу, 220 внутри окна
 TR_BUF  equ 0x1A0000                    ; строки экрана: TR_L строк по TR_W знаков
 TR_L    equ 100
-TR_W    equ 80                          ; ширина строки в буфере
-TR_C    equ 32                          ; сколько знаков помещается в строку окна
+TR_W    equ 100                         ; characters reserved per history row
+TR_C    equ 32                          ; columns in the graphical FloTerm window
+TR_LEN  equ TR_BUF + TR_L * TR_W
+TR_SOFT equ TR_LEN + TR_L               ; row continues the preceding row
+TR_HISTORY_BYTES equ TR_L * (TR_W + 2)
+TR_REFLOW equ TR_BUF + 0x5000           ; snapshot of text, lengths and soft breaks
+TR_INPUT equ TR_BUF + 0x8000
+TR_INPUT_SIZE equ 100                  ; whole command plus trailing NUL
 
 tr_open:
+    push eax
+    mov al, 7
+    call app_require
+    pop eax
+    jnc .package_installed
+    ret
+.package_installed:
     mov byte [tr_menu], 0
     mov dl, 4
     call fz_top
@@ -17,9 +30,9 @@ tr_open:
     mov byte [tr_hid], 0
     jmp .have
 .new:
-    pushad
+    cmp byte [tv_ready], 0
+    jne .have
     call tr_reset
-    popad
 .have:
     mov byte [d2_tr], 1
     mov byte [tr_foc], 1
@@ -27,14 +40,7 @@ tr_open:
 
 tr_reset:
     pushad
-    mov edi, TR_BUF
-    mov ecx, TR_L * TR_W / 4
-    mov eax, 0x20202020
-    cld
-    rep stosd
-    xor eax, eax
-    mov [tr_ln], eax
-    mov [tr_col], eax
+    call tr_reset_buf
     mov al, [sys_dsk]
     mov [tr_dsk], al
     call tr_root
@@ -43,11 +49,16 @@ tr_reset:
     mov byte [tr_sel_drag], 0
     mov byte [tr_last], 0
     mov byte [tr_mode], 0
+    cmp byte [tv_active], 0
+    jne .prompt
     mov esi, s_trwel
     call tr_say
     mov esi, s_trhint
     call tr_say
     call tr_nl
+    mov eax, [tr_ln]
+    mov [tr_banner_rows], eax
+.prompt:
     call tr_prompt
     popad
     ret
@@ -57,14 +68,20 @@ tr_ch:
     pushad
     cmp al, 10
     je .nl
-    cmp dword [tr_col], TR_C            ; строка кончилась - сначала перевод строки
+    mov ecx, [tr_width]
+    cmp [tr_col], ecx
     jb .w
     call tr_nlr
+    mov edx, [tr_ln]
+    mov byte [TR_SOFT + edx], 1
 .w: mov edx, [tr_ln]
-    imul edx, TR_W
-    add edx, [tr_col]
-    mov [TR_BUF + edx], al
-    inc dword [tr_col]
+    imul edi, edx, TR_W
+    mov ecx, [tr_col]
+    add edi, ecx
+    mov [TR_BUF + edi], al
+    inc ecx
+    mov [tr_col], ecx
+    mov [TR_LEN + edx], cl
     jmp .r
 .nl:call tr_nlr
 .r: popad
@@ -82,8 +99,22 @@ tr_nlr:
     mov ecx, (TR_L - 1) * TR_W / 4
     cld
     rep movsd
+    mov esi, TR_LEN + 1
+    mov edi, TR_LEN
+    mov ecx, TR_L - 1
+    rep movsb
+    mov esi, TR_SOFT + 1
+    mov edi, TR_SOFT
+    mov ecx, TR_L - 1
+    rep movsb
     mov dword [tr_ln], TR_L - 1
+    inc dword [tr_discarded]
+    cmp dword [tr_startln], 0
+    je .cl
+    dec dword [tr_startln]
 .cl:mov edi, [tr_ln]
+    mov byte [TR_LEN + edi], 0
+    mov byte [TR_SOFT + edi], 0
     imul edi, TR_W
     add edi, TR_BUF
     mov ecx, TR_W / 4
@@ -94,6 +125,8 @@ tr_nlr:
 
 ; Сообщение номер al: в режиме Floppy - ошибки Floppy, в режиме DOS - как в DOS
 tr_msg:
+    cmp byte [tv_active], 0
+    jne tv_message
     ; Floppy mode: every command error uses the common kernel dialog.
     ; Code 5x5..5x12 is mapped from terminal messages 0..7.
     cmp byte [tr_mode], 0
@@ -131,8 +164,18 @@ tr_puts:
     ret
 
 tr_say:
+    push esi
+    call ui_tr
     call tr_puts
+    pop esi
     jmp tr_nl
+
+tr_puts_ui:
+    push esi
+    call ui_tr
+    call tr_puts
+    pop esi
+    ret
 
 tr_num:
     pushad
@@ -187,8 +230,25 @@ tr_path:
 
 tr_prompt:
     pushad
-    ; In both command modes show the actual current directory, e.g. C:\flopsys\programs>
+    cmp byte [tr_dep], 0
+    jne .path
+    cmp byte [tv_active], 0
+    jne .disk_only
+    cmp dword [tv_program], 0
+    je .path
+    cmp byte [tv_from_term], 0
+    je .disk_only
+.path:
     call tr_path
+    jmp .suffix
+.disk_only:
+    movzx eax, byte [tr_dsk]
+    imul eax, DT_ESZ
+    mov al, [dtab + eax]
+    call tr_ch
+    mov al, 58
+    call tr_ch
+.suffix:
     mov al, '>'
     call tr_ch
     mov al, ' '
@@ -196,20 +256,44 @@ tr_prompt:
     mov byte [tr_inlen], 0
     mov byte [tr_selected], 0
     mov byte [tr_sel_drag], 0
+    call tr_input_origin
+    popad
+    ret
+
+tr_input_origin:
+    cmp byte [tv_active], 0
+    je .record
+    ; Leave enough room to type "cd .." even after a very long prompt.
+    cmp dword [tr_col], TV_TEXT_C - 5
+    jbe .record
+    call tr_nlr
+.record:
     mov eax, [tr_ln]
     mov [tr_startln], eax
     mov eax, [tr_col]
     mov [tr_startcol], eax
-    popad
     ret
 
+; CF indicates that the input cannot accept another character.
 tr_typ:
     pushad
     movzx ebx, byte [tr_inlen]
+    cmp ebx, TR_INPUT_SIZE - 1
+    jae .full
+    cmp byte [tv_active], 0
+    je .append
+    cmp dword [tr_col], TV_TEXT_C
+    jae .full
+.append:
     mov [tr_in + ebx], al
     inc byte [tr_inlen]
     call tr_ch
     popad
+    clc
+    ret
+.full:
+    popad
+    stc
     ret
 
 tr_bsp:
@@ -218,12 +302,26 @@ tr_bsp:
     cmp dword [tr_col], 0               ; начало строки - назад на конец прошлой
     jne .a
     dec dword [tr_ln]
-    mov dword [tr_col], TR_C
+    mov eax, [tr_width]
+    mov [tr_col], eax
 .a: dec dword [tr_col]
-    mov ebx, [tr_ln]
-    imul ebx, TR_W
-    add ebx, [tr_col]
+    mov edx, [tr_ln]
+    imul ebx, edx, TR_W
+    mov eax, [tr_col]
+    mov [TR_LEN + edx], al
+    add ebx, eax
     mov byte [TR_BUF + ebx], 32
+    cmp byte [tv_active], 0
+    je .done
+    cmp dword [tr_col], 0
+    jne .done
+    mov eax, [tr_ln]
+    cmp eax, [tr_startln]
+    jbe .done
+    dec dword [tr_ln]
+    mov eax, [tr_width]
+    mov [tr_col], eax
+.done:
     popad
     ret
 
@@ -310,27 +408,47 @@ tr_mouse_offset:
     push ecx
     push edx
     mov eax, [m_y]
+    cmp byte [tv_active], 0
+    je .window_y
+    mov ecx, TV_H
+    sub eax, TV_Y
+    jmp .row
+.window_y:
+    mov ecx, 32
     sub eax, [tr_y]
     sub eax, 86
+.row:
     jc .outside
     xor edx, edx
-    mov ecx, 32
     div ecx
     add eax, [tr_fl]
+    cmp eax, [tr_ln]
+    ja .outside
     cmp eax, [tr_startln]
     jb .outside
     sub eax, [tr_startln]
-    imul eax, TR_C
+    imul eax, [tr_width]
     mov ebx, eax
     mov eax, [m_x]
+    cmp byte [tv_active], 0
+    je .window_x
+    mov ecx, TV_W
+    sub eax, TV_X
+    jmp .column
+.window_x:
+    mov ecx, 16
     sub eax, [tr_x]
     sub eax, 10
+.column:
     jc .outside
     xor edx, edx
-    mov ecx, 16
     div ecx
-    cmp eax, TR_C
-    jae .outside
+    cmp eax, [tr_width]
+    ja .outside
+    jb .within_row
+    cmp byte [tv_active], 0
+    je .outside
+.within_row:
     add ebx, eax
     sub ebx, [tr_startcol]
     jc .outside
@@ -394,6 +512,11 @@ tr_exit:
 
 tr_key:
     pushad
+    cmp byte [tv_confirm], 0
+    je .normal
+    call tv_confirm_answer
+    jmp .r
+.normal:
     cmp al, 1                           ; Ctrl+A: select current command input
     je .selectall
     cmp al, 3                           ; Ctrl+C: copy selected input
@@ -404,6 +527,8 @@ tr_key:
     je .paste
     cmp al, 5                           ; Ctrl+E - выйти
     jne .k0
+    cmp byte [tv_active], 0
+    jne .r
     popad
     jmp tr_exit
 .k0:cmp byte [tr_menu], 0               ; меню открыто: любая клавиша его закрывает
@@ -424,8 +549,6 @@ tr_key:
     push eax
     call tr_clear_selected
     pop eax
-    cmp byte [tr_inlen], 70
-    jae .r
     call tr_typ
     jmp .d1
 .bs:cmp byte [tr_selected], 0
@@ -445,9 +568,8 @@ tr_key:
 .u3:mov al, [tr_last + ebx]
     test al, al
     jz .d
-    push ebx
     call tr_typ
-    pop ebx
+    jc .d
     inc ebx
     jmp .u3
 
@@ -483,18 +605,13 @@ tr_key:
 .pasteloop:
     test ecx, ecx
     jz .d1
-    cmp byte [tr_inlen], 70
-    jae .d1
     lodsb
     dec ecx
     cmp al, 32
     jb .pasteloop                       ; no multiline command execution
-    push ecx
-    push esi
     call tr_typ
-    pop esi
-    pop ecx
-    jmp .pasteloop
+    jnc .pasteloop
+    jmp .d1
 
 .ent:
     mov byte [tr_selected], 0
@@ -504,16 +621,27 @@ tr_key:
     jz .nl0
     mov esi, tr_in
     mov edi, tr_last
-    mov ecx, 72
+    lea ecx, [ebx + 1]
     cld
     rep movsb
 .nl0:
     call tr_nl
     call tr_exec
+    cmp byte [tv_active], 0
+    je .app_or_desktop
+    cmp byte [tv_confirm], 0
+    jne .d
+    jmp .p
+.app_or_desktop:
+    cmp dword [tv_program], 0
+    jne .hidden_prompt
+    cmp byte [pw_open], 0
+    jne .hidden_prompt
     cmp byte [d2_tr], 0
     jne .p
     cmp byte [tr_hid], 0                ; спрятался: строку приглашения готовим к возвращению
     je .r
+.hidden_prompt:
     call tr_prompt
     jmp .r
 .p: call tr_prompt
@@ -557,19 +685,29 @@ tr_exec:
     jmp .sa
 .na:mov [tr_arg], edi
     mov [tr_cmd], esi
-    cmp byte [esi + 1], ':'
-    jne .tab
-    cmp byte [esi + 2], 0
-    jne .tab
-    call tr_drive
-    jmp .x
-.tab:
+    mov ebx, tr_common
+    call tr_lookup
+    jnc .x
+    mov ebx, tv_commands
+    cmp byte [tv_active], 0
+    jne .t
     mov ebx, tr_ftab
     cmp byte [tr_mode], 0
     je .t
     mov ebx, tr_tab
+.t: call tr_lookup
+    jnc .x
+    mov al, 0
+    call tr_msg
+.x: mov byte [fs_par], 0
+    mov dword [fs3_folder_id], 0
+    popad
+    ret
+
+; EBX points to a command table. CF is set only when the name is absent.
+tr_lookup:
 .t: cmp byte [ebx], 0
-    je .bad
+    je .missing
     mov esi, [tr_cmd]
     mov edi, ebx
 .c: mov al, [esi]
@@ -589,13 +727,10 @@ tr_exec:
 .found:
     mov esi, [tr_arg]
     call dword [edi + 1]
-    jmp .x
-.bad:
-    mov al, 0
-    call tr_msg
-.x: mov byte [fs_par], 0
-    mov dword [fs3_folder_id], 0
-    popad
+    clc
+    ret
+.missing:
+    stc
     ret
 
 ; Open any formatted disk listed in FloFile.
@@ -636,50 +771,29 @@ tr_root:
     mov word [tr_fs3par], 0
     ret
 
-; Navigation accepts FSM3; legacy commands still use tr_fs.
+; Select the current FSM3 volume and its full directory ID.
 tr_mount:
+tr_fs:
+    push eax
     mov al, [tr_dsk]
     call fs_setdisk
-    jnc .legacy
-    cmp byte [lst_st], 3
-    jne .bad
+    jc .bad
     movzx eax, word [tr_fs3par]
     mov [fs3_folder_id], eax
     call fs3_catalog_count
-    jnc .ready
+    jc .bad
+    pop eax
+    clc
+    ret
 .bad:
     mov al, 4
     call tr_msg
+    pop eax
     stc
-    ret
-.legacy:
-    mov al, [tr_par]
-    mov [fs_par], al
-.ready:
-    clc
     ret
 
 tr_find_current:
-    cmp byte [fs_state], 3
-    je fs3o_find
-    jmp dir_find
-
-; Диск и папка терминала становятся текущими. CF = диска нет
-tr_fs:
-    push eax
-    movzx eax, byte [tr_dsk]
-    call fs_setdisk
-    jc .no
-    mov al, [tr_par]
-    mov [fs_par], al
-    pop eax
-    clc
-    ret
-.no:mov al, 4
-    call tr_msg
-    pop eax
-    stc
-    ret
+    jmp fs3o_find
 
 ; Слово из esi в [edi] (до 14 знаков), esi идёт за слово и пробелы. CF = слова нет
 tr_tok:
@@ -690,7 +804,7 @@ tr_tok:
     jz .e
     cmp al, ' '
     je .e
-    cmp ecx, 14
+    cmp ecx, 15
     jae .sk
     mov [edi + ecx], al
     inc ecx
@@ -776,7 +890,8 @@ cmd_help:
     mov esi, s_tfh3
     call tr_say
     mov esi, s_tfh4
-    jmp tr_say
+    call tr_say
+    jmp .sys_help
 .d: mov esi, s_trh1
     call tr_say
     mov esi, s_trh2
@@ -786,6 +901,9 @@ cmd_help:
     mov esi, s_trh4
     call tr_say
     mov esi, s_trh5
+    call tr_say
+.sys_help:
+    mov esi, s_sys_help
     jmp tr_say
 
 cmd_cls:
@@ -800,9 +918,76 @@ tr_reset_buf:
     cld
     rep stosd
     xor eax, eax
+    mov ecx, TR_L * 2 / 4
+    rep stosd
     mov [tr_ln], eax
     mov [tr_col], eax
+    mov [tr_banner_rows], eax
+    mov [tr_discarded], eax
+    mov [tv_screen], al
     popad
+    ret
+
+; Replay the existing transcript at a new column width. Hard newlines
+; and the editable prompt position survive a switch between the two views.
+; EAX = destination width.
+tr_reflow:
+    cmp eax, [tr_width]
+    je .unchanged
+    pushad
+    mov [tr_width], eax
+    push dword [tr_startcol]
+    push dword [tr_startln]
+    mov eax, [tr_banner_rows]
+    sub eax, [tr_discarded]
+    push eax
+    push dword [tr_ln]
+    mov esi, TR_BUF
+    mov edi, TR_REFLOW
+    mov ecx, TR_HISTORY_BYTES / 4
+    cld
+    rep movsd
+    call tr_reset_buf
+    xor ebp, ebp
+    mov esi, TR_REFLOW
+.row:
+    cmp ebp, [esp + 4]
+    jne .start_row
+    mov eax, [tr_discarded]
+    add eax, [tr_ln]
+    mov [tr_banner_rows], eax
+.start_row:
+    movzx ecx, byte [TR_REFLOW + TR_L * TR_W + ebp]
+    xor ebx, ebx
+.column:
+    cmp ebp, [esp + 8]
+    jne .write
+    cmp ebx, [esp + 12]
+    jne .write
+    mov eax, [tr_ln]
+    mov [tr_startln], eax
+    mov eax, [tr_col]
+    mov [tr_startcol], eax
+.write:
+    cmp ebx, ecx
+    jae .end_row
+    mov al, [esi + ebx]
+    call tr_ch
+    inc ebx
+    jmp .column
+.end_row:
+    cmp ebp, [esp]
+    jae .done
+    inc ebp
+    add esi, TR_W
+    cmp byte [TR_REFLOW + TR_L * (TR_W + 1) + ebp], 0
+    jne .row
+    call tr_nlr
+    jmp .row
+.done:
+    add esp, 16
+    popad
+.unchanged:
     ret
 
 cmd_ver:
@@ -811,6 +996,110 @@ cmd_ver:
     jne .d
     mov esi, s_trfv
 .d: jmp tr_say
+
+cmd_sys:
+    mov eax, [esi]
+    or eax, 0x20202020
+    cmp eax, 'info'
+    jne .usage
+    add esi, 4
+.tail:
+    lodsb
+    cmp al, ' '
+    je .tail
+    test al, al
+    jnz .usage
+    call tr_cpu_info
+    mov esi, s_sys_ram
+    call tr_puts_ui
+    cmp word [BOOT_RAM_TAG], BOOT_RAM_VALID
+    jne .extended
+    mov eax, [BOOT_RAM_KB]
+    add eax, 512
+    shr eax, 10
+    call tr_num
+    mov esi, s_sys_mib
+    jmp .ram_done
+.extended:
+    movzx eax, word [BOOT_EXT_KB]
+    mov esi, s_sys_unknown
+    test eax, eax
+    jz .ram_done
+    call tr_num
+    mov esi, s_sys_extended
+.ram_done:
+    call tr_say
+    mov esi, s_sys_video
+    jmp tr_say
+.usage:
+    mov esi, s_sys_usage
+    jmp tr_say
+
+tr_cpu_info:
+    mov esi, s_sys_cpu
+    call tr_say
+    pushfd
+    pop eax
+    mov ecx, eax
+    btc eax, 21                       ; CPUID is available if ID can change
+    push eax
+    popfd
+    pushfd
+    pop eax
+    push ecx
+    popfd
+    xor eax, ecx
+    jz .unknown
+
+    mov eax, 0x80000000
+    cpuid
+    cmp eax, 0x80000004
+    jb .vendor
+    sub esp, 52
+    cld
+    mov edi, esp
+    mov esi, 0x80000002
+.brand:
+    mov eax, esi
+    cpuid
+    stosd
+    mov eax, ebx
+    stosd
+    mov eax, ecx
+    stosd
+    mov eax, edx
+    stosd
+    inc esi
+    cmp esi, 0x80000005
+    jb .brand
+    mov byte [edi], 0
+    mov esi, esp
+.trim:
+    lodsb
+    cmp al, ' '
+    je .trim
+    dec esi
+    cmp byte [esi], 0
+    je .empty
+    call tr_say
+    add esp, 52
+    ret
+.empty:
+    add esp, 52
+.vendor:
+    xor eax, eax
+    cpuid
+    push byte 0
+    push ecx
+    push edx
+    push ebx
+    mov esi, esp
+    call tr_say
+    add esp, 16
+    ret
+.unknown:
+    mov esi, s_sys_unknown
+    jmp tr_say
 
 cmd_date:
     call fs_now
@@ -849,6 +1138,19 @@ cmd_exit:
     mov byte [d2_tr], 0
     mov byte [tr_foc], 0
     jmp redraw
+
+cmd_shell_exit:
+    cmp byte [tv_active], 0
+    jne .fullscreen
+    cmp byte [tr_mode], 0
+    jne cmd_exit
+    jmp power_ask
+.fullscreen:
+    mov byte [tv_confirm], TV_CONFIRM_EXIT
+    mov esi, pw_question
+    call tv_say
+    mov esi, s_tv_answer
+    jmp tv_say
 
 cmd_echo:
     mov esi, [tr_arg]
@@ -917,62 +1219,11 @@ cmd_dir:
     call tr_say
     jmp .dl
 .dh:mov esi, s_trdir
-    call tr_puts
+    call tr_puts_ui
     call tr_path
     call tr_nl
 .dl:
-    cmp byte [fs_state], 3
-    je tr_fs3_dir
-    mov byte [lst_dirs], 1
-    movzx eax, byte [tr_dsk]
-    mov edi, tr_lb
-    call fs_list
-    mov byte [lst_dirs], 0
-    cmp byte [lst_n], 0
-    jne .go
-    mov esi, s_trempty
-    jmp tr_say
-.go:mov dword [tr_i], 0
-.l: movzx eax, byte [lst_n]
-    cmp [tr_i], eax
-    jae .e
-    mov esi, [tr_i]
-    shl esi, 4
-    add esi, tr_lb
-    mov [tr_cur], esi
-    mov eax, [tr_col]
-    add eax, 16
-    mov [tr_tg], eax
-    call tr_puts
-.p: mov eax, [tr_col]
-    cmp eax, [tr_tg]
-    jae .pd
-    mov al, ' '
-    call tr_ch
-    jmp .p
-.pd:mov esi, [tr_cur]
-    cmp byte [esi + 15], 1
-    jne .f
-    mov esi, s_trdt
-    cmp byte [tr_mode], 0
-    jne .dd
-    mov esi, s_trfd
-.dd:
-    call tr_puts
-    jmp .n
-.f: call dir_find
-    jc .n
-    mov eax, [edi + 16]
-    call tr_num
-    mov esi, s_trb
-    call tr_puts
-.n: call tr_nl
-    inc dword [tr_i]
-    jmp .l
-.e: movzx eax, byte [lst_n]
-    call tr_num
-    mov esi, s_tri
-    jmp tr_say
+    jmp tr_fs3_dir
 .r: ret
 
 tr_fs3_dir:
@@ -986,6 +1237,8 @@ tr_fs3_dir:
     mov ecx, 8
 .entry:
     cmp byte [edi + 24], 0
+    je .next
+    cmp byte [edi + 24], FS3_VDISK_KIND
     je .next
     mov ax, [tr_fs3par]
     cmp [edi + 26], ax
@@ -1056,6 +1309,7 @@ cmd_cd:
 .c: mov edi, tr_t1
     call tr_tok
     jc .np
+.name_token:
     call tr_mount
     jc .r
     mov esi, tr_t1
@@ -1087,23 +1341,11 @@ cmd_cd:
     jae .np
     mov byte [tr_stk + ebx], 0
     mov word [tr_fs3stk + ebx*2], 0
-    cmp byte [fs_state], 3
-    jne .legacy
     cmp byte [edi + 24], 2
     jne .np
     inc eax
     mov [tr_fs3stk + ebx*2], ax
     mov [tr_fs3par], ax
-    jmp .name
-.legacy:
-    cmp byte [edi + 15], 1
-    jne .np
-    cmp byte [tr_dep], 8
-    jae .np
-    call dir_last_id
-    movzx ebx, byte [tr_dep]
-    mov [tr_stk + ebx], al
-    mov [tr_par], al
 .name:
     shl ebx, 4
     add ebx, tr_pth
@@ -1356,7 +1598,6 @@ tr_glyph:
     sub eax, esi
     mov [r_w], eax
     mov dword [r_h], 1
-    mov dword [r_c], C_WHITE
     call fill_rect
     jmp .c
 .n1:inc ecx
@@ -1494,6 +1735,8 @@ tr_selection_overlay:
     ret
 
 tr_body:
+    cmp byte [tv_active], 0
+    jne tv_draw
     pushad
     mov dword [r_c], C_WHITE
     mov eax, 4
@@ -1518,6 +1761,8 @@ tr_body:
 
 ; После набора одного знака: если ничего не сдвинулось - только две последние строки
 tr_upd:
+    cmp byte [tv_active], 0
+    jne tv_draw
     pushad
     call tr_lay
     cmp eax, [tr_fl]
@@ -1571,8 +1816,11 @@ tr_draw:
     sub ecx, 4
     mov edx, 2
     call tr_box
+    mov esi, s_trt
+    call strlen
+    shl ecx, 4
     mov eax, [tr_w]
-    sub eax, 80
+    sub eax, ecx
     shr eax, 1
     and eax, -8
     add eax, [tr_x]
@@ -1733,53 +1981,23 @@ cmd_reboot:
     out 0x64, al
     jmp $
 
-; create имя: новый пустой файл
-cmd_create:
-    mov esi, [tr_arg]
-    xor ecx, ecx
-.n: mov al, [esi + ecx]
-    test al, al
-    jz .ln
-    cmp al, ' '
-    je .ln
-    inc ecx
-    jmp .n
-.ln:test ecx, ecx
-    jnz .l1
-    mov byte [d2_err], 0x5D       ; Error 5x13: filename required
-    jmp redraw
-.l1:cmp ecx, 14
-    jbe .l2
-    mov byte [d2_err], 0x5E       ; Error 5x14: filename too long
-    jmp redraw
-.l2:mov edi, tr_t1
-    call tr_tok
-    call tr_fs
-    jc .r
-    mov esi, tr_t1
-    call tr_prot
-    jc tr_den
-    mov esi, tr_t1
-    call dir_find
-    jnc .ex
-    mov esi, tr_t1
-    xor ecx, ecx
-    call file_write
-    jc .cant
-.r: ret
-.ex:mov al, 5
-    jmp tr_msg
-.cant:
-    mov al, 6
-    jmp tr_msg
-
 ; disk O - перейти на диск
 cmd_disk:
-    mov esi, [tr_arg]
     cmp byte [esi], 0
-    jne tr_drive
-    mov al, 0
-    jmp tr_msg
+    je tv_bad_args
+    lea edi, [esi + 1]
+    cmp byte [edi], ':'
+    jne .spaces
+    inc edi
+.spaces:
+    cmp byte [edi], ' '
+    jne .end
+    inc edi
+    jmp .spaces
+.end:
+    cmp byte [edi], 0
+    je tr_drive
+    jmp tv_bad_args
 
 ; disks - какие диски есть
 cmd_disks:
@@ -1792,7 +2010,7 @@ cmd_disks:
     jz .next
     push eax
     mov esi, s_tfdk
-    call tr_puts
+    call tr_puts_ui
     pop eax
     call tr_ch
     mov eax, [tr_i]
@@ -1801,7 +2019,7 @@ cmd_disks:
     cmp byte [lst_st], 3
     je .ok
     mov esi, s_tfnone
-    call tr_puts
+    call tr_puts_ui
 .ok:call tr_nl
 .next:
     inc dword [tr_i]
@@ -1841,6 +2059,14 @@ cmd_dos:
 
 ; run имя: запустить программу или открыть файл из текущей папки
 cmd_run:
+    mov esi, [tr_arg]
+    call tr_app_name
+    jc .file
+    call tv_find_app
+    jc .file
+    cmp dword [edi + 4], cal_open
+    je tr_run_calendar
+.file:
     mov esi, [tr_arg]
     mov edi, tr_t1
     call tr_tok
@@ -1891,8 +2117,8 @@ cmd_run:
     cmp eax, 0x6167732E
     jne .nf
 .hd:call tr_hide
-    mov dl, [tr_par]
-    mov [fs_par], dl
+    movzx edx, word [tr_fs3par]
+    mov [fs3_folder_id], edx
     cmp eax, 0x7478742E
     jne .d1
     mov al, [tr_dsk]
@@ -1905,8 +2131,8 @@ cmd_run:
     jne .d3
     call itge_open
     mov esi, tr_t1
-    mov dl, [tr_par]
-    mov [fs_par], dl
+    movzx edx, word [tr_fs3par]
+    mov [fs3_folder_id], edx
     mov al, [tr_dsk]
     jmp itge_open_named
 .d3:
@@ -1938,7 +2164,7 @@ tr_sel_drag db 0
 tr_sel_a db 0
 tr_sel_b db 0
 tr_tmplen dd 0
-tr_tmp times 72 db 0
+tr_tmp equ TR_INPUT + 2 * TR_INPUT_SIZE
 tr_startln dd 0                       ; first input character after prompt
 tr_startcol dd 0
 tr_selx dd 0
@@ -1948,6 +2174,9 @@ tr_y        dd 100
 tr_w        dd 552
 tr_ht       dd 398
 tr_ln       dd 0
+tr_width    dd TR_C
+tr_discarded dd 0                       ; number of lines evicted from the buffer
+tr_banner_rows dd 0                     ; first non-welcome row in the transcript
 tr_col      dd 0
 tr_inlen    db 0
 tr_dsk      db 0
@@ -1955,8 +2184,8 @@ tr_par      db 0
 tr_dep      db 0
 tr_stk      equ KBSS
 tr_pth      equ KBSS + 8
-tr_in       equ KBSS + 136
-tr_last     equ KBSS + 216
+tr_in       equ TR_INPUT
+tr_last     equ TR_INPUT + TR_INPUT_SIZE
 tr_row      equ KBSS + 296
 tr_t1       equ KBSS + 336
 tr_t2       equ KBSS + 352
@@ -1978,6 +2207,14 @@ tr_rl       dd 0
 tr_ry       dd 0
 tr_fs3par   dw 0
 tr_fs3stk   times 8 dw 0
+s_sys_help     db "sys info - show hardware", 0
+s_sys_usage    db "Usage: sys info", 0
+s_sys_cpu      db "CPU:", 0
+s_sys_ram      db "RAM (BIOS): ", 0
+s_sys_mib      db " MiB (approx.)", 0
+s_sys_extended db " KiB extended", 0
+s_sys_unknown  db "unknown", 0
+s_sys_video    db "Display: 800x600, 16 colors", 0
 s_trt       db "Terminal", 0
 s_trban     db "Floppy 1.1 Terminal", 0
 s_trhint    db "Type help", 0
@@ -1995,20 +2232,31 @@ s_trdt      db "<DIR>", 0
 s_trb       db " bytes", 0
 s_tri       db " item(s)", 0
 s_trfl      db "flopsys", 0
-s_trh1      db "dir cd md rd del ren copy", 0
-s_trh2      db "type echo date ver cls exit", 0
-s_trh3      db "C: O: I: - change the disk", 0
+s_trh1      db "dir cd md rd del ren copy edit", 0
+s_trh2      db "type echo date ver clear exit", 0
+s_trh3      db "disk X - change the disk", 0
 s_trh4      db "echo text > name - new file", 0
 %macro TC 2
     db %1, 0
     dd %2
 %endmacro
+tr_common:
+    TC "clear", cmd_cls
+    TC "ver", cmd_ver
+    TC "about", cmd_about
+    TC "credits", cmd_credits
+    TC "time", cmd_time
+    TC "date", cmd_date
+    TC "reboot", cmd_reboot
+    TC "exit", cmd_shell_exit
+    TC "create", tv_create
+    TC "edit", cmd_edit
+    TC "disk", cmd_disk
+    db 0
 tr_tab:
+    TC "sys", cmd_sys
     TC "help", cmd_help
     TC "cls", cmd_cls
-    TC "ver", cmd_ver
-    TC "date", cmd_date
-    TC "time", cmd_time
     TC "echo", cmd_echo
     TC "dir", cmd_dir
     TC "ls", cmd_dir
@@ -2023,14 +2271,14 @@ tr_tab:
     TC "rename", cmd_ren
     TC "copy", cmd_copy
     TC "type", cmd_type
-    TC "exit", cmd_exit
+    TC "tvos", tv_enter
     TC "dos", cmd_dos
     db 0
 tr_runs     db "FloText.sys", 0, "FloFile.sys", 0, "FloCalc.sys", 0, "FloPaint.sys", 0, "FloTasks.sys", 0
-            db "FloItge.sys", 0, "FloClock.sys", 0, "FloTerm.sys", 0, "FloBoil.sys", 0
+            db "FloItge.sys", 0, "FloClock.sys", 0, "FloTerm.sys", 0, "boil.sys", 0, "FloBoil.sys", 0
             db 0
-tr_rhid     db 1, 1, 1, 1, 1, 1, 1, 0, 1
-tr_rjmp     dd text_open, files_open, calc_open, paint_open, cmd_run.tm, itge_open, ck_open, cmd_run.self, boil_open
+tr_rhid     db 1, 1, 1, 1, 1, 1, 1, 0, 1, 1
+tr_rjmp     dd text_open, files_open, calc_open, paint_open, cmd_run.tm, itge_open, ck_open, cmd_run.self, boil_open, boil_open
 tr_dm       dd s_trbad, s_trnp, s_trnf, s_trden, s_trnd, s_trused, s_trcant, s_trne
 s_trwel     db "Welcome to Floppy 1.1", 0
 s_trfv      db "Floppy 1.1", 0
@@ -2050,30 +2298,22 @@ s_tfmode    db "mode", 0
 s_tfmno     db "mode-no", 0
 s_tfdon     db "DOS mode", 0
 s_tfdoff    db "Floppy mode", 0
-s_tfh1      db "dir cd disk disks run read", 0
-s_tfh2      db "create delf echo clr time date", 0
+s_tfh1      db "dir cd disk disks run edit", 0
+s_tfh2      db "create delf echo clear time date", 0
 s_tfh3      db "ver about credits reboot exit", 0
 s_tfh4      db "dos mode - DOS commands", 0
 s_trh5      db "dos mode-no - Floppy commands", 0
 tr_ftab:
+    TC "sys", cmd_sys
     TC "help", cmd_help
     TC "clr", cmd_cls
-    TC "ver", cmd_ver
-    TC "about", cmd_about
-    TC "credits", cmd_credits
-    TC "time", cmd_time
-    TC "date", cmd_date
     TC "echo", cmd_echo
     TC "dir", cmd_dir
     TC "cd", cmd_cd
-    TC "disk", cmd_disk
     TC "disks", cmd_disks
     TC "run", cmd_run
-    TC "read", cmd_type
-    TC "create", cmd_create
     TC "delf", cmd_del
-    TC "reboot", cmd_reboot
     TC "panic", cmd_panic
-    TC "exit", cmd_exit
+    TC "tvos", tv_enter
     TC "dos", cmd_dos
     db 0

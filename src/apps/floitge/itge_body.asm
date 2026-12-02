@@ -44,7 +44,41 @@ RMW      equ 216                        ; ширина
     call it_rect
 %endmacro
 
+IT_TOOL_ID        equ 200               ; same actions as the text context menu
+IT_TOOL_COUNT     equ 3
+IT_SIZE_INC       equ IT_TOOL_ID + 3
+IT_SIZE_DEC       equ IT_TOOL_ID + 4
+IT_SIZE_FIELD     equ 138
+IT_SIZE_X         equ 4
+IT_SIZE_Y         equ 504
+IT_SIZE_W         equ 20
+IT_SIZE_H         equ 36
+IT_SIZE_STEP      equ 22
+IT_SIZE_MIN       equ 1
+IT_SIZE_MAX       equ 3
+IT_TOOLBAR_X      equ 8
+IT_TOOLBAR_Y      equ 86
+IT_TOOLBAR_STEP   equ 46
+IT_TOOLBAR_W      equ 48
+IT_TOOLBAR_H      equ 42
+IT_TOOLBAR_LEGACY equ 6
+
+IT_PALETTE_X    equ 76
+IT_PALETTE_Y    equ 90
+IT_SWATCH_PITCH equ 44
+IT_SWATCH_SIZE  equ 40
+IT_SWATCH_COLS  equ 8
+IT_PALETTE_W    equ IT_SWATCH_COLS * IT_SWATCH_PITCH + 4
+IT_PALETTE_H    equ 2 * IT_SWATCH_PITCH + 4
+
 itge_open:
+    push eax
+    mov al, 5
+    call app_require
+    pop eax
+    jnc .package_installed
+    ret
+.package_installed:
     cmp byte [d2_itge], 0
     jne .r
     mov al, 5
@@ -61,7 +95,6 @@ itge_open:
     mov byte [it_nm], 0
     mov byte [it_dsk], 0xFF
     call it_new
-    call it_pal_on
     jmp redraw
 .r: ret
 
@@ -73,10 +106,11 @@ itge_exit:
     jmp sv_ask
 
 itge_close:
+    mov byte [it_size_edit], 0
+    mov byte [it_tool_down], 0
     mov byte [it_mod], 0
     mov byte [d2_itge], 0
     mov byte [it_drag], 0
-    call set_palette                    ; цвета системы обратно
     mov al, 5
     call z_restore
     jmp redraw
@@ -84,6 +118,7 @@ itge_close:
 ; Новый пустой документ
 it_new:
     pushad
+    mov byte [it_size_edit], 0
     mov dword [it_n], 1
     mov dword [IT_TXT], 0x0100000A      ; один перевод строки: знак 10, флаги 0, цвет 0, размер 1
     mov dword [it_p], 0
@@ -132,6 +167,7 @@ it_layout:
     xor edx, edx                        ; высота строки
     mov edi, ebx
     mov dword [ly_sp], -1
+    mov dword [ly_extent], 0
 .c: cmp edi, [it_n]
     jae .fin
     movzx eax, byte [IT_TXT + edi * 4 + 3]
@@ -141,8 +177,24 @@ it_layout:
     cmp byte [IT_TXT + edi * 4], 10
     je .nl
     lea esi, [ecx + ebp]
-    cmp esi, TXTW
+    test byte [IT_TXT + edi * 4 + 1], 4
+    jz .plain
+    cmp byte [IT_TXT + edi * 4], 32
+    je .plain
+    ; Reserve the maximum italic row shift without changing the advance.
+    imul ebp, 15
+    shr ebp, 5                          ; advance is 8 * size
+    add ebp, esi
+    jmp .measure
+.plain:
+    mov ebp, esi
+.measure:
+    cmp ebp, TXTW
     ja .wrap
+    cmp ebp, [ly_extent]
+    jbe .advance
+    mov [ly_extent], ebp
+.advance:
     mov ecx, esi
     cmp eax, edx
     jbe .h1
@@ -150,7 +202,8 @@ it_layout:
 .h1:cmp byte [IT_TXT + edi * 4], 32
     jne .nx
     mov [ly_sp], edi
-    mov [ly_spw], ecx
+    mov ebp, [ly_extent]
+    mov [ly_spext], ebp
     mov [ly_sph], edx
 .nx:inc edi
     jmp .c
@@ -159,7 +212,8 @@ it_layout:
     cmp eax, ebx
     jl .fin                             ; пробела в строке нет: рвём здесь
     lea edi, [eax + 1]                  ; рвём после пробела
-    mov ecx, [ly_spw]
+    mov eax, [ly_spext]
+    mov [ly_extent], eax
     mov edx, [ly_sph]
     jmp .fin
 .nl:cmp eax, edx
@@ -174,7 +228,7 @@ it_layout:
     jnz .hh
     mov edx, 16
 .hh:mov eax, TXTW
-    sub eax, ecx
+    sub eax, [ly_extent]
     jns .a0
     xor eax, eax
 .a0:mov ebp, [ly_al]
@@ -574,6 +628,19 @@ it_rect2:
 ; Буфер области документа -> экран (прямоугольник clp_*). Строка за строкой: сначала байты плоскостей собираются все сразу, потом пишутся по плоскостям
 it_blit:
     pushad
+    mov eax, IT_EXP
+    mov ebx, VW
+    mov esi, VX0
+    mov edi, VY0
+    mov ecx, VW
+    mov edx, VH
+    call frame_copy
+    jnc .vga
+    mov byte [it_shv], 0
+    popad
+    ret
+.vga:
+
     cld
     mov dx, 0x3CE
     mov ax, 0x0005
@@ -798,6 +865,101 @@ it_glyph:
     popad
     ret
 
+; Draw the selection behind the line's glyphs, including their italic overhang.
+; ESI and EDI delimit the line.
+it_draw_selection:
+    pushad
+    mov dword [vw_select_right], -1
+    mov eax, edi
+    mov edi, [it_hi]
+    cmp edi, [it_lo]
+    jbe .done
+    cmp esi, edi
+    jae .done
+    cmp eax, [it_lo]
+    jbe .done
+    cmp edi, eax
+    cmova edi, eax
+    mov ebx, [vw_x]
+.prefix:
+    cmp esi, [it_lo]
+    jae .selected
+    movzx eax, byte [IT_TXT + esi * 4 + 3]
+    lea ebx, [ebx + eax * 8]
+    inc esi
+    jmp .prefix
+.selected:
+    mov [vw_select_left], ebx
+    mov ebp, ebx
+.cell:
+    movzx ecx, byte [IT_TXT + esi * 4 + 3]
+    lea ebx, [ebx + ecx * 8]
+    mov eax, ebx
+    test byte [IT_TXT + esi * 4 + 1], 4
+    jz .measure
+    cmp byte [IT_TXT + esi * 4], 32
+    jbe .measure
+    imul ecx, 15
+    shr ecx, 2
+    add eax, ecx
+.measure:
+    cmp ebp, eax
+    cmovb ebp, eax
+    inc esi
+    cmp esi, edi
+    jb .cell
+    mov [vw_select_right], ebp
+    mov eax, [vw_select_left]
+    mov [r_x], eax
+    sub ebp, eax
+    mov [r_w], ebp
+    mov eax, [vw_y]
+    mov [r_y], eax
+    mov eax, [vw_h]
+    mov [r_h], eax
+    mov dword [r_c], C_BLACK
+    call it_rect
+.done:
+    popad
+    ret
+
+; White ink over the selection, including overlapping strokes from adjacent glyphs.
+it_draw_text_glyph:
+    pushad
+    cmp esi, [it_lo]
+    jb .normal
+    cmp esi, [it_hi]
+    jae .normal
+    mov dword [gcol], C_WHITE
+    call it_glyph
+    jmp .done
+.normal:
+    call it_glyph
+    mov eax, [gx]
+    cmp eax, [vw_select_right]
+    jge .done
+    mov ecx, [gsz]
+    lea eax, [eax + ecx * 8 + 11]       ; largest possible italic overhang
+    cmp eax, [vw_select_left]
+    jle .done
+    mov eax, [clp_x0]
+    mov edx, [clp_x1]
+    push eax
+    push edx
+    cmp eax, [vw_select_left]
+    cmovl eax, [vw_select_left]
+    cmp edx, [vw_select_right]
+    cmovg edx, [vw_select_right]
+    mov [clp_x0], eax
+    mov [clp_x1], edx
+    mov dword [gcol], C_WHITE
+    call it_glyph
+    pop dword [clp_x1]
+    pop dword [clp_x0]
+.done:
+    popad
+    ret
+
 ; Всё содержимое области документа в пределах clp_*: страницы, текст, картинки, рамка, курсор
 it_view:
     pushad
@@ -877,6 +1039,7 @@ it_view:
     mov [vw_x], eax
     mov esi, [edx]
     mov edi, [edx + 4]
+    call it_draw_selection
 .ch:cmp esi, edi
     jae .nl
     lea ebp, [IT_TXT + esi * 4]
@@ -892,21 +1055,6 @@ it_view:
     jge .ad
     movzx eax, byte [ebp + 2]
     mov [gcol], eax
-    cmp esi, [it_lo]
-    jb .ns2
-    cmp esi, [it_hi]
-    jae .ns2
-    mov eax, [vw_x]                     ; выделенный знак: синяя подложка, белые буквы
-    mov [r_x], eax
-    mov eax, [vw_y]
-    mov [r_y], eax
-    mov [r_w], ecx
-    mov eax, [vw_h]
-    mov [r_h], eax
-    mov dword [r_c], C_BLACK
-    call it_rect
-    mov dword [gcol], C_WHITE
-.ns2:
     cmp byte [ebp], 10
     je .ad
     mov al, [ebp]
@@ -922,7 +1070,7 @@ it_view:
     mov [gy], edx
     mov eax, [vw_x]
     mov [gx], eax
-    call it_glyph
+    call it_draw_text_glyph
 .ad:add [vw_x], ecx
     inc esi
     jmp .ch
@@ -1341,6 +1489,7 @@ it_btn:
     mov [r_w], eax
     mov eax, [bb_h]
     mov [r_h], eax
+    call ui_button_rect
     mov dword [r_c], C_BLACK
     call fill_rect
     add dword [r_x], 2
@@ -1404,16 +1553,25 @@ it_icon:
     mov [ic_n], edx
     mov dword [ic_bg], C_WHITE
     mov dword [ic_fg], C_BLACK
+    mov eax, [ic_x]
+    mov [r_x], eax
+    mov eax, [ic_y]
+    mov [r_y], eax
+    mov dword [r_w], IT_TOOLBAR_W
+    mov dword [r_h], IT_TOOLBAR_H
+    call ui_button_rect
     test edi, edi
     jz .a
     mov dword [ic_bg], C_BLACK
     mov dword [ic_fg], C_WHITE
-.a: RC_S [ic_x], [ic_y], 48, 48, C_BLACK
+.a: RC_S [ic_x], [ic_y], IT_TOOLBAR_W, IT_TOOLBAR_H, C_BLACK
     mov eax, [ic_x]
     add eax, 2
     mov ebx, [ic_y]
     add ebx, 2
-    RC_S eax, ebx, 44, 44, [ic_bg]
+    RC_S eax, ebx, IT_TOOLBAR_W - 4, IT_TOOLBAR_H - 4, [ic_bg]
+    cmp dword [ic_n], IT_TOOLBAR_LEGACY
+    jae .format
     cmp dword [ic_n], 4
     jae .ar
     cmp dword [ic_n], 0
@@ -1434,8 +1592,18 @@ it_icon:
     mov eax, [ic_x]
     add eax, 8
     mov edx, [ic_y]
-    add edx, 36
+    add edx, 34
     RC_S eax, edx, 32, 6, ebx
+    jmp .r
+.format:
+    mov edx, [ic_n]
+    sub edx, IT_TOOLBAR_LEGACY
+    mov eax, [ic_x]
+    add eax, (IT_TOOLBAR_W - 32) / 2
+    mov ebx, [ic_y]
+    add ebx, (IT_TOOLBAR_H - RMH) / 2
+    mov edi, [ic_fg]
+    call it_format_icon
     jmp .r
 .al:                                    ; значок выравнивания: четыре линии
     xor ebx, ebx
@@ -1578,50 +1746,36 @@ it_scrollbar:
     call it_docheight
     cmp eax, VH
     jle .r
-    mov ebx, eax                        ; всего
-    RECT SBX, VY0, 16, VH, C_BLACK
-    RECT SBX + 2, VY0 + 2, 12, VH - 4, C_GRAY
-    mov eax, VH - 4
-    imul eax, VH
+    mov edi, eax
+    push dword [sb_w]
+    mov dword [sb_w], 16
+    mov eax, SBX
+    mov ebx, VY0
+    mov ecx, VH
     xor edx, edx
-    div ebx
-    cmp eax, 24
-    jae .l1
-    mov eax, 24
-.l1:mov [sb_len], eax
+    mov esi, VH
+    mov ebp, [it_scroll]
+    call sbar
+    pop dword [sb_w]
+
+    ; Use the shared scrollbar's dimensions for FloItge's drag handling.
+    mov eax, (VH - 4) * VH
+    xor edx, edx
+    div edi
+    cmp eax, 16
+    jae .length
+    mov eax, 16
+.length:
+    mov [sb_len], eax
     mov ecx, VH - 4
-    sub ecx, eax                        ; ход ползунка
+    sub ecx, eax
     mov eax, [it_scroll]
     imul eax, ecx
-    mov edx, ebx
-    sub edx, VH
-    jle .p0
-    mov ebx, edx
+    sub edi, VH
     xor edx, edx
-    div ebx
-    jmp .p1
-.p0:xor eax, eax
-.p1:add eax, VY0 + 2
+    div edi
+    add eax, VY0 + 2
     mov [sb_pos], eax
-    mov [r_y], eax
-    mov dword [r_x], SBX + 2
-    mov dword [r_w], 12
-    mov eax, [sb_len]
-    mov [r_h], eax
-    mov dword [r_c], C_WHITE
-    call fill_rect
-    mov eax, [sb_pos]
-    mov [r_y], eax
-    mov dword [r_x], SBX + 2
-    mov dword [r_w], 12
-    mov dword [r_h], 2
-    mov dword [r_c], C_BLACK
-    call fill_rect
-    mov eax, [sb_pos]
-    add eax, [sb_len]
-    sub eax, 2
-    mov [r_y], eax
-    call fill_rect
 .r: popad
     ret
 
@@ -1640,6 +1794,18 @@ it_overlays:
     pushad
     cmp byte [it_menu], 0
     je .nm
+    pushad
+    mov dword [r_x], 6
+    mov dword [r_y], 84
+    mov dword [r_w], 332
+    mov dword [r_h], 36
+    xor edi, edi
+    mov ecx, IT_MENUN
+.register_menu_row:
+    call ui_button_rect
+    add dword [r_y], 36
+    loop .register_menu_row
+    popad
     RECT 8, 86, 336, 36 * IT_MENUN, C_BLACK
     RECT 4, 82, 336, 36 * IT_MENUN, C_BLACK
     RECT 6, 84, 332, 36 * IT_MENUN - 4, C_WHITE
@@ -1662,33 +1828,32 @@ it_overlays:
     jb .mi
 .nm:cmp byte [it_cp], 0
     je .ncp
-    RECT 76, 90, 184, 48, C_BLACK
-    RECT 72, 86, 184, 48, C_BLACK
-    RECT 74, 88, 180, 44, C_WHITE
+    RECT IT_PALETTE_X, IT_PALETTE_Y, IT_PALETTE_W, IT_PALETTE_H, C_BLACK
+    RECT IT_PALETTE_X - 4, IT_PALETTE_Y - 4, IT_PALETTE_W, IT_PALETTE_H, C_BLACK
+    RECT IT_PALETTE_X - 2, IT_PALETTE_Y - 2, IT_PALETTE_W - 4, IT_PALETTE_H - 4, C_WHITE
     xor ebp, ebp
 .pl:mov eax, ebp
-    and eax, 7
-    imul eax, 44
-    add eax, 76
+    and eax, IT_SWATCH_COLS - 1
+    imul eax, IT_SWATCH_PITCH
+    add eax, IT_PALETTE_X
     mov [r_x], eax
     mov eax, ebp
     shr eax, 3
-    imul eax, 44
-    add eax, 90
+    imul eax, IT_SWATCH_PITCH
+    add eax, IT_PALETTE_Y
     mov [r_y], eax
-    mov dword [r_w], 40
-    mov dword [r_h], 40
+    mov dword [r_w], IT_SWATCH_SIZE
+    mov dword [r_h], IT_SWATCH_SIZE
     mov dword [r_c], C_BLACK
     call fill_rect
     add dword [r_x], 2
     add dword [r_y], 2
-    mov dword [r_w], 36
-    mov dword [r_h], 36
-    movzx eax, byte [it_swc + ebp]
-    mov [r_c], eax
+    mov dword [r_w], IT_SWATCH_SIZE - 4
+    mov dword [r_h], IT_SWATCH_SIZE - 4
+    mov [r_c], ebp
     call fill_rect
     inc ebp
-    cmp ebp, 4
+    cmp ebp, EDITOR_COLOR_COUNT
     jb .pl
 .ncp:
     movzx ecx, byte [it_rm]
@@ -1758,41 +1923,10 @@ it_rmicon:
     mov [ic_y], eax
     cmp edx, 5
     jae .bmp
-    mov dword [gcol], C_BLACK
-    mov dword [gsz], 2
-    mov dword [gfl], 0
     mov eax, [ic_x]
-    add eax, 8
-    mov [gx], eax
-    mov eax, [ic_y]
-    inc eax
-    mov [gy], eax
-    mov dword [gch], 'B'
-    cmp edx, 0
-    jne .i1
-    mov dword [gfl], 1
-    jmp .g
-.i1:cmp edx, 1
-    jne .i2
-    mov dword [gch], 'I'
-    mov dword [gfl], 4
-    jmp .g
-.i2:cmp edx, 2
-    jne .i3
-    mov dword [gch], 'U'
-    mov dword [gfl], 2
-    jmp .g
-.i3:mov dword [gch], 'A'
-    sub dword [gx], 6
-    call it_glyph
-    mov dword [gsz], 1
-    add dword [gx], 22
-    add dword [gy], 12
-    mov dword [gch], '+'
-    cmp edx, 3
-    je .g
-    mov dword [gch], '-'
-.g: call it_glyph
+    mov ebx, [ic_y]
+    mov edi, C_BLACK
+    call it_format_icon
     jmp .r
 .bmp:
     sub edx, 5
@@ -1840,6 +1974,45 @@ it_rmicon:
 .r: popad
     ret
 
+; EAX / EBX = icon origin, EDX = formatting action, EDI = ink color.
+it_format_icon:
+    pushad
+    mov [gcol], edi
+    mov dword [gsz], 2
+    mov dword [gfl], 0
+    add eax, 8
+    mov [gx], eax
+    inc ebx
+    mov [gy], ebx
+    mov dword [gch], 'B'
+    cmp edx, 0
+    jne .i1
+    mov dword [gfl], 1
+    jmp .g
+.i1:cmp edx, 1
+    jne .i2
+    mov dword [gch], 'I'
+    mov dword [gfl], 4
+    jmp .g
+.i2:cmp edx, 2
+    jne .i3
+    mov dword [gch], 'U'
+    mov dword [gfl], 2
+    jmp .g
+.i3:mov dword [gch], 'A'
+    sub dword [gx], 6
+    call it_glyph
+    mov dword [gsz], 1
+    add dword [gx], 22
+    add dword [gy], 12
+    mov dword [gch], '+'
+    cmp edx, 3
+    je .g
+    mov dword [gch], '-'
+.g: call it_glyph
+    popad
+    ret
+
 ; Сколько пунктов в правом меню -> eax
 it_rmcount:
     mov eax, 3
@@ -1847,28 +2020,6 @@ it_rmcount:
     je .r
     mov eax, 9
 .r: ret
-
-; Палитра: 2 - зелёный, 3 - голубой, 4 - красный (у системы там цвета рабочего стола), остальные обычные
-it_pal_on:
-    pushad
-    mov esi, it_dac
-    mov ecx, 3
-.l: mov dx, 0x3C8
-    lodsb
-    out dx, al
-    inc dx
-    lodsb
-    out dx, al
-    lodsb
-    out dx, al
-    lodsb
-    out dx, al
-    dec ecx
-    jnz .l
-    popad
-    ret
-
-it_dac    db 2, 0, 42, 0, 3, 0, 42, 42, 4, 42, 0, 0
 
 ; Строка esi в edi без нуля в конце
 it_cat:
@@ -1986,44 +2137,44 @@ it_icons:
     pushad
     call it_curalign
     mov [it_lasta], eax
-    xor edi, edi
-    cmp byte [it_cp], 0
-    je .i0
-    inc edi
-.i0:mov eax, 8
-    mov ebx, 92
-    xor edx, edx
-    call it_icon
-    call it_curalign
     mov ebp, eax
     xor ecx, ecx
-.al:xor edi, edi
+.button:
+    xor edi, edi
+    test ecx, ecx
+    jnz .document_button
+    cmp byte [it_cp], 0
+    setne al
+    movzx edi, al
+    jmp .draw
+.document_button:
     cmp byte [it_have], 0
-    je .a1
-    cmp ebp, ecx
-    jne .a1
-    inc edi
-.a1:mov eax, 8
-    mov ebx, ecx
-    imul ebx, 60
-    add ebx, 152
-    lea edx, [ecx + 1]
-    push ecx
+    je .done
+    cmp ecx, 4
+    jae .tool
+    lea eax, [ecx - 1]
+    cmp ebp, eax
+    sete al
+    movzx edi, al
+    jmp .draw
+.tool:
+    cmp ecx, IT_TOOLBAR_LEGACY
+    jb .draw
+    lea eax, [ecx + IT_TOOL_ID - IT_TOOLBAR_LEGACY]
+    cmp al, [it_tool_down]
+    sete al
+    movzx edi, al
+.draw:
+    mov eax, IT_TOOLBAR_X
+    imul ebx, ecx, IT_TOOLBAR_STEP
+    add ebx, IT_TOOLBAR_Y
+    mov edx, ecx
     call it_icon
-    pop ecx
     inc ecx
-    cmp ecx, 3
-    jb .al
-    mov eax, 8
-    mov ebx, 332
-    mov edx, 4
-    xor edi, edi
-    call it_icon
-    mov eax, 8
-    mov ebx, 392
-    mov edx, 5
-    xor edi, edi
-    call it_icon
+    cmp ecx, IT_TOOLBAR_LEGACY + IT_TOOL_COUNT
+    jb .button
+    call it_draw_size
+.done:
     popad
     ret
 
@@ -2038,7 +2189,16 @@ it_refresh:
     cmp eax, [it_lasta]
     je .ni
     call it_icons
-.ni:call it_redraw_view
+.ni:
+    cmp byte [it_size_edit], 0
+    jne .document
+    call it_size_current
+    add al, '0'
+    cmp al, [it_size_text]
+    je .document
+    call it_draw_size
+.document:
+    call it_redraw_view
     mov eax, [it_scroll]
     cmp eax, [it_lsc]
     jne .sb
@@ -2277,33 +2437,29 @@ itge_hit:
 .nrm:
     cmp byte [it_cp], 0
     je .ncp
-    cmp esi, 72
+    cmp esi, IT_PALETTE_X
     jb .ncp
-    cmp esi, 256
+    cmp esi, IT_PALETTE_X + IT_SWATCH_COLS * IT_SWATCH_PITCH
     jae .ncp
-    cmp edi, 86
+    cmp edi, IT_PALETTE_Y
     jb .ncp
-    cmp edi, 134
+    cmp edi, IT_PALETTE_Y + 2 * IT_SWATCH_PITCH
     jae .ncp
     mov eax, esi
-    sub eax, 76
-    jl .cpz
+    sub eax, IT_PALETTE_X
     xor edx, edx
-    mov ecx, 44
+    mov ecx, IT_SWATCH_PITCH
     div ecx
+    cmp edx, IT_SWATCH_SIZE
+    jae .cpz
     mov ebx, eax
-    cmp ebx, 3
-    ja .cpz
     mov eax, edi
-    sub eax, 90
-    jl .cpz
+    sub eax, IT_PALETTE_Y
     xor edx, edx
     div ecx
-    shl eax, 3
-    add ebx, eax
-    cmp ebx, 3
-    ja .cpz
-    lea eax, [ebx + 171]
+    cmp edx, IT_SWATCH_SIZE
+    jae .cpz
+    lea eax, [ebx + eax * IT_SWATCH_COLS + EDITOR_SWATCH_FIRST]
     ret
 .cpz:
     mov al, 132
@@ -2340,49 +2496,53 @@ itge_hit:
 .body:
     cmp esi, VX0
     jae .view
-    cmp esi, 8
+    cmp edi, IT_SIZE_Y
+    jae .size
+    sub esi, IT_TOOLBAR_X
+    cmp esi, IT_TOOLBAR_W
+    jae .z
+    mov eax, edi
+    sub eax, IT_TOOLBAR_Y
     jb .z
-    cmp esi, 56
-    ja .z
-    cmp edi, 92
-    jb .z
-    cmp edi, 140
-    jbe .col
+    xor edx, edx
+    mov ecx, IT_TOOLBAR_STEP
+    div ecx
+    cmp edx, IT_TOOLBAR_H
+    jae .z
+    cmp eax, IT_TOOLBAR_LEGACY + IT_TOOL_COUNT
+    jae .z
+    test eax, eax
+    jz .standard
     cmp byte [it_have], 0
     je .z
-    cmp edi, 152
-    jb .z
-    cmp edi, 200
-    jbe .a1
-    cmp edi, 212
-    jb .z
-    cmp edi, 260
-    jbe .a2
-    cmp edi, 272
-    jb .z
-    cmp edi, 320
-    jbe .a3
-    cmp edi, 332
-    jb .z
-    cmp edi, 380
-    jbe .a4
-    cmp edi, 392
-    jb .z
-    cmp edi, 440
-    jbe .a5
-    jmp .z
-.col:
-    mov al, 160
+    cmp eax, IT_TOOLBAR_LEGACY
+    jb .standard
+    cmp byte [it_rm], 0
+    jne .z
+    cmp dword [it_sel], 0
+    jge .z
+    add eax, IT_TOOL_ID - IT_TOOLBAR_LEGACY
     ret
-.a1:mov al, 161
+.standard:
+    add eax, 160
     ret
-.a2:mov al, 162
-    ret
-.a3:mov al, 163
-    ret
-.a4:mov al, 164
-    ret
-.a5:mov al, 165
+.size:
+    cmp edi, IT_SIZE_Y + IT_SIZE_H
+    jae .z
+    cmp byte [it_have], 0
+    je .z
+    cmp dword [it_sel], 0
+    jge .z
+    sub esi, IT_SIZE_X
+    cmp esi, 2 * IT_SIZE_STEP + IT_SIZE_W
+    jae .z
+    mov eax, esi
+    xor edx, edx
+    mov ecx, IT_SIZE_STEP
+    div ecx
+    cmp edx, IT_SIZE_W
+    jae .z
+    mov al, [it_size_hits + eax]
     ret
 .view:
     cmp esi, SBX
@@ -2420,6 +2580,18 @@ itge_hit:
 itge_press:
     pushad
     mov dl, al
+    cmp byte [it_size_edit], 0
+    je .menucheck
+    cmp dl, IT_SIZE_FIELD
+    je .menucheck
+    cmp dl, IT_SIZE_INC
+    je .menucheck
+    cmp dl, IT_SIZE_DEC
+    je .menucheck
+    call it_size_commit
+    call it_draw_size
+    call it_refresh
+.menucheck:
     cmp byte [it_rm], 0
     je .n0
     movzx ebx, byte [it_rm]
@@ -2435,12 +2607,12 @@ itge_press:
 .n0:cmp byte [it_cp], 0
     je .n1
     mov byte [it_cp], 0
-    cmp dl, 171
+    cmp dl, EDITOR_SWATCH_FIRST
     jb .cl
-    cmp dl, 185
-    ja .cl
+    cmp dl, EDITOR_SWATCH_FIRST + EDITOR_COLOR_COUNT
+    jae .cl
     movzx eax, dl
-    sub eax, 171
+    sub eax, EDITOR_SWATCH_FIRST
     ; The text selection was captured when the palette was opened.
     ; A mouse click in the palette must not change the range being styled.
     call it_setcolor
@@ -2488,7 +2660,26 @@ itge_press:
     jne .n5c
     call it_uredo
     jmp .cl
-.n5c:cmp dl, 140
+.n5c:cmp dl, IT_SIZE_FIELD
+    je .size_field
+    cmp dl, IT_TOOL_ID
+    jb .scroll
+    cmp dl, IT_SIZE_DEC + 1
+    jae .r
+    mov [it_tool_down], dl
+    call it_icons
+    jmp .r
+.size_field:
+    cmp byte [it_size_edit], 0
+    jne .r
+    call it_size_current
+    add al, '0'
+    mov [it_size_digit], al
+    mov byte [it_size_edit], 1
+    call it_draw_size
+    jmp .r
+.scroll:
+    cmp dl, 140
     jne .n6
     call it_sbpress
     jmp .r
@@ -2550,6 +2741,26 @@ it_sbmove:
     call it_setscroll
     call it_refresh
 .r: popad
+    ret
+
+itge_wheel:
+    pushad
+    mov ebx, eax
+    call it_docheight
+    sub eax, VH
+    jle .done
+    mov edx, eax
+    mov eax, [it_scroll]
+    add eax, ebx
+    cmp eax, edx
+    cmovg eax, edx
+    xor edx, edx
+    test eax, eax
+    cmovs eax, edx
+    call it_setscroll
+    call it_refresh
+.done:
+    popad
     ret
 
 ; Нажатие в области документа
@@ -2801,6 +3012,44 @@ itge_move:
 
 itge_release:
     pushad
+    movzx ebp, byte [it_tool_down]
+    test ebp, ebp
+    jz .drag
+    mov byte [it_tool_down], 0
+    call itge_hit
+    movzx eax, al
+    cmp eax, ebp
+    jne .toolbar
+    cmp ebp, IT_SIZE_INC
+    jb .format
+    call it_size_current
+    cmp byte [it_size_edit], 0
+    je .step
+    movzx ecx, byte [it_size_digit]
+    cmp cl, ' '
+    je .step
+    lea eax, [ecx - '0']
+.step:
+    mov byte [it_size_edit], 0
+    mov edx, 1
+    cmp ebp, IT_SIZE_INC
+    je .adjust
+    neg edx
+.adjust:
+    add edx, eax
+    call it_size_apply
+    jmp .refresh
+.format:
+    mov eax, ebp
+    sub eax, IT_TOOL_ID
+    mov ebx, 2
+    call it_rm_do
+.refresh:
+    call it_refresh
+.toolbar:
+    call it_icons
+    jmp .r
+.drag:
     movzx eax, byte [it_drag]
     mov byte [it_drag], 0
     test al, al
@@ -2820,6 +3069,7 @@ itge_release:
 ; ---------- правая кнопка: меню картинки (Copy, Delete) или текста ----------
 itge_rclick:
     pushad
+    call it_size_commit
     call it_closeall
     cmp byte [it_have], 0
     je .d
@@ -3251,7 +3501,7 @@ it_fmtflag:
     not bl
     mov ecx, [it_lo]
 .ap:cmp ecx, [it_hi]
-    jae .r
+    jae .done
     test esi, esi
     jz .st
     and [IT_TXT + ecx * 4 + 1], bl
@@ -3259,23 +3509,33 @@ it_fmtflag:
 .st:or [IT_TXT + ecx * 4 + 1], dl
 .n2:inc ecx
     jmp .ap
+.done:
+    test dl, 4
+    jz .r
+    call it_layout
+    cmp dword [it_ovf], 0
+    je .r
+    call it_undo
 .r: popad
     ret
 
 ; Размер: edx = +1 или -1. Без выделения - для следующих знаков
 it_fmtsize:
     pushad
+    xor ebp, ebp
+    jmp it_resize_text
+it_size_apply:
+    pushad
+    mov ebp, 1
+it_resize_text:
     call it_lohi
     mov ecx, [it_lo]
     cmp ecx, [it_hi]
     jne .rng
     movzx eax, byte [it_sz]
-    add eax, edx
-    cmp eax, 1
-    jl .r
-    cmp eax, 3
-    jg .r
+    call .value
     mov [it_sz], al
+    mov byte [it_focus], 1
     jmp .r
 .rng:
     xor eax, eax
@@ -3283,14 +3543,8 @@ it_fmtsize:
 .l: cmp ecx, [it_hi]
     jae .d
     movzx eax, byte [IT_TXT + ecx * 4 + 3]
-    add eax, edx
-    cmp eax, 1
-    jge .a
-    mov eax, 1
-.a: cmp eax, 3
-    jle .b
-    mov eax, 3
-.b: mov [IT_TXT + ecx * 4 + 3], al
+    call .value
+    mov [IT_TXT + ecx * 4 + 3], al
     inc ecx
     jmp .l
 .d: call it_layout
@@ -3299,8 +3553,21 @@ it_fmtsize:
     call it_undo
 .r: popad
     ret
+.value:
+    add eax, edx
+    test ebp, ebp
+    cmovnz eax, edx
+    cmp eax, IT_SIZE_MIN
+    jge .upper
+    mov eax, IT_SIZE_MIN
+.upper:
+    cmp eax, IT_SIZE_MAX
+    jle .valid
+    mov eax, IT_SIZE_MAX
+.valid:
+    ret
 
-; Palette command: eax = colour index 0..3.
+; Palette command: EAX = VGA color index.
 ; Text character layout: [glyph, flags, VGA colour, size].
 ; This is document formatting, NOT selection highlight formatting.
 ; The range [it_cp_a,it_cp_p) was captured on opening Color.
@@ -3308,9 +3575,9 @@ it_fmtsize:
 ; the colour of the character BEFORE the caret.
 it_setcolor:
     pushad
-    cmp eax, 3
-    ja .return
-    movzx ebx, byte [it_swc + eax]    ; palette index -> stored VGA colour
+    cmp eax, EDITOR_COLOR_COUNT
+    jae .return
+    mov ebx, eax
     mov [it_color_req], bl
 
     ; Validate the saved selection rather than relying on a possibly moved
@@ -3693,7 +3960,13 @@ itge_key:
     call it_closeall
     call itge_draw
     jmp .r
-.nm:mov eax, 0                         ; Ctrl+O
+.nm:
+    cmp byte [it_size_edit], 0
+    je .file_keys
+    call it_size_key
+    jmp .r
+.file_keys:
+    mov eax, 0                         ; Ctrl+O
     cmp dl, 0x0F
     je .fm
     mov eax, 1                          ; Ctrl+N
@@ -3942,6 +4215,110 @@ itge_key:
 .r: popad
     ret
 
+; The field holds one digit, selected as a unit while it has focus.
+it_size_current:
+    call it_lohi
+    mov eax, [it_lo]
+    cmp eax, [it_hi]
+    je .insertion
+    movzx eax, byte [IT_TXT + eax * 4 + 3]
+    ret
+.insertion:
+    movzx eax, byte [it_sz]
+    ret
+
+it_size_commit:
+    push edx
+    cmp byte [it_size_edit], 0
+    je .done
+    mov byte [it_size_edit], 0
+    movzx edx, byte [it_size_digit]
+    cmp dl, ' '
+    je .done
+    sub edx, '0'
+    call it_size_apply
+.done:
+    pop edx
+    ret
+
+it_size_key:
+    cmp dl, 13                         ; Enter
+    je .commit
+    cmp dl, 27
+    je .cancel
+    cmp dl, 3
+    je .copy
+    cmp dl, 0x18
+    je .cut
+    cmp dl, 0x16
+    je .paste
+    cmp dl, 8
+    je .erase
+    cmp dl, 0x97
+    je .erase
+.digit:
+    cmp dl, '0' + IT_SIZE_MIN
+    jb .done
+    cmp dl, '0' + IT_SIZE_MAX
+    ja .done
+    mov [it_size_digit], dl
+    jmp it_draw_size
+.copy:
+    mov al, [it_size_digit]
+    cmp al, ' '
+    je .done
+    mov byte [clip_buf], al
+    mov dword [clip_len], 1
+    ret
+.cut:
+    call .copy
+.erase:
+    mov byte [it_size_digit], ' '
+    jmp it_draw_size
+.paste:
+    cmp dword [clip_len], 1
+    jne .done
+    mov dl, [clip_buf]
+    jmp .digit
+.commit:
+    call it_size_commit
+    call it_showcaret
+    call it_draw_size
+    call it_refresh
+    ret
+.cancel:
+    mov byte [it_size_edit], 0
+    jmp it_draw_size
+.done:
+    ret
+
+it_draw_size:
+    pushad
+    cmp byte [it_have], 0
+    je .done
+    call it_size_current
+    add al, '0'
+    xor edi, edi
+    cmp byte [it_size_edit], 0
+    je .field
+    mov al, [it_size_digit]
+    mov edi, 1
+.field:
+    mov [it_size_text], al
+    IBTN IT_SIZE_X + IT_SIZE_STEP, IT_SIZE_Y, IT_SIZE_W, IT_SIZE_H, it_size_text, edi
+    xor edi, edi
+    cmp byte [it_tool_down], IT_SIZE_DEC
+    sete al
+    movzx edi, al
+    IBTN IT_SIZE_X, IT_SIZE_Y, IT_SIZE_W, IT_SIZE_H, it_size_minus, edi
+    cmp byte [it_tool_down], IT_SIZE_INC
+    sete al
+    movzx edi, al
+    IBTN IT_SIZE_X + 2 * IT_SIZE_STEP, IT_SIZE_Y, IT_SIZE_W, IT_SIZE_H, it_size_plus, edi
+.done:
+    popad
+    ret
+
 ; ---------- меню File ----------
 ; eax: 0 Open, 1 New, 2 Save, 3 Save to, 4 Export, 5 Print (пока не работает), 6 Exit
 it_fm_do:
@@ -3988,7 +4365,11 @@ it_save:
     cmp byte [it_have], 0
     je .r
     cmp byte [it_dsk], 0xFF
-    jne .have
+    je .newname
+    mov esi, it_nm
+    call is_sga_name
+    jnc .have
+.newname:
     mov al, 1
     call dlg_open_i
     jmp .r
@@ -3998,11 +4379,12 @@ it_save:
     mov al, [it_dsk]
     call fs_setdisk
     jc .out
-    mov al, [it_par]
-    mov [fs_par], al
+    mov eax, [it_fs3parent]
+    mov [fs3_folder_id], eax
     mov esi, it_nm
     call file_write
     mov byte [fs_par], 0
+    jc .out
     mov byte [it_mod], 0
 .out:
     call wait_end
@@ -4047,6 +4429,8 @@ it_packobj:
 
 ; ---------- файлы ----------
 ; Документ -> DATA_BUF, ecx = размер. "SGA2", число клеток, число картинок, 32 байта заголовка, 16 записей картинок, клетки, точки картинок по 2 в байте
+; Keep the existing export entry point as an alias for SGA2 output.
+itge_export:
 itge_pack:
     pushad
     cld
@@ -4106,6 +4490,13 @@ itge_pack:
 
 ; Открыть файл .sga: esi - имя, al - диск
 itge_open_named:
+    push eax
+    mov al, 5
+    call app_require
+    pop eax
+    jnc .package_installed
+    ret
+.package_installed:
     pushad
     call strlen
     cmp ecx, 5
@@ -4122,8 +4513,8 @@ itge_open_named:
 .sga:
     call wait_start
     mov [on_disk], al
-    mov bl, [fs_par]
-    mov [it_tp], bl
+    mov ebx, [fs3_folder_id]
+    mov [it_fs3parent], ebx
     mov edi, fn_buf
 .c: lodsb
     stosb
@@ -4277,8 +4668,7 @@ itge_open_named:
     jnz .n
     mov al, [on_disk]
     mov [it_dsk], al
-    mov bl, [it_tp]
-    mov [it_par], bl
+
 .out:
     call wait_end
     call redraw
@@ -4306,8 +4696,8 @@ it_paste_pcf:
     movzx eax, byte [fclip_dsk]
     call fs_setdisk
     jc .out
-    movzx eax, byte [fclip_par]
-    mov [fs_par], al
+    mov eax, [fclip_parent]
+    mov [fs3_folder_id], eax
     mov esi, fclip_nm
     call file_read
     mov byte [fs_par], 0
@@ -4451,97 +4841,7 @@ it_paste_pcf:
 .r: popad
     ret
 
-; Экспорт в DATA_BUF (имя в fn_buf): расширение .txt - текст, иначе страница, которая сейчас вверху экрана, как картинка .pcf. ecx = размер
-itge_export:
-    pushad
-    cld
-    mov esi, fn_buf
-    call strlen
-    cmp ecx, 4
-    jb .pcf
-    mov eax, [fn_buf + ecx - 4]
-    or eax, 0x20202020
-    cmp eax, 0x7478742E                  ; ".txt"
-    jne .pcf
-    mov esi, IT_TXT
-    mov edi, DATA_BUF
-    mov ecx, [it_n]
-.t: mov al, [esi]
-    add esi, 4
-    cmp al, 10
-    jne .tc
-    mov al, 13
-    stosb
-    mov al, 10
-.tc:stosb
-    dec ecx
-    jnz .t
-    sub edi, DATA_BUF
-    mov [it_psz], edi
-    jmp .out
-.pcf:
-    mov eax, [it_scroll]
-    add eax, 40
-    xor edx, edx
-    mov ecx, PGH + PGGAP
-    div ecx
-    cmp eax, [it_np]
-    jb .pg
-    mov eax, [it_np]
-    dec eax
-.pg:imul eax, PGH + PGGAP
-    add eax, PGGAP                       ; верх страницы в документе
-    push dword [it_px0]
-    push dword [it_dy]
-    push dword [it_a]
-    push dword [it_p]
-    neg eax
-    mov [it_dy], eax
-    mov dword [it_px0], 0
-    mov eax, [it_p]
-    mov [it_a], eax
-    mov byte [it_tobuf], 1
-    mov dword [it_exh], PGH
-    mov dword [clp_x0], 0
-    mov dword [clp_y0], 0
-    mov dword [clp_x1], PGW
-    mov dword [clp_y1], PGH
-    call it_view
-    mov byte [it_tobuf], 0
-    call mclip_off
-    pop dword [it_p]
-    pop dword [it_a]
-    pop dword [it_dy]
-    pop dword [it_px0]
-    mov esi, IT_EXP
-    mov edi, DATA_BUF
-    mov dword [edi], 0x31464350
-    mov dword [edi + 4], PGW
-    mov dword [edi + 8], PGH
-    mov dword [edi + 12], 0
-    add edi, 16
-    mov ecx, PGW * PGH / 2
-.m: movzx eax, byte [esi]
-    and eax, 15
-    mov al, [it_pmap + eax]
-    shl al, 4
-    movzx edx, byte [esi + 1]
-    and edx, 15
-    or al, [it_pmap + edx]
-    stosb
-    add esi, 2
-    dec ecx
-    jnz .m
-    sub edi, DATA_BUF
-    mov [it_psz], edi
-.out:
-    popad
-    mov ecx, [it_psz]
-    ret
-
 ; ---------- данные ----------
-it_swc    db 0, 1, 7, 15                    ; цвета Itge: чёрный, синий, серый, белый
-it_pmap   db 0, 1, 8, 8, 8, 8, 8, 8, 8, 1, 8, 8, 8, 8, 8, 15       ; цвета для экспорта в .pcf: чёрный, синий, серый, белый
 it_sintab dw 0, 22, 44, 66, 88, 108, 128, 147, 165, 181, 196, 210, 222, 233, 241, 247, 252, 255, 256
 it_icsq   db 6, 6, 4, 22, 6, 2, 6, 20, 1, 22, 20, 3
 it_icw    db 32, 20, 28, 16
@@ -4555,6 +4855,13 @@ s_f3      db "Save to...", 0
 s_f4      db "Export", 0
 s_f5      db "Print", 0
 s_f6      db "Exit", 0
+it_tool_down   db 0
+it_size_edit   db 0
+it_size_digit  db ' '
+it_size_text   db '1', 0
+it_size_minus  db '-', 0
+it_size_plus   db '+', 0
+it_size_hits   db IT_SIZE_DEC, IT_SIZE_FIELD, IT_SIZE_INC
 s_bold    db "Bold", 0
 s_ital    db "Italic", 0
 s_undl    db "Underline", 0
@@ -4667,7 +4974,8 @@ ly_pg     dd 0
 ly_y      dd 0
 ly_al     dd 0
 ly_sp     dd 0
-ly_spw    dd 0
+ly_extent dd 0
+ly_spext  dd 0
 ly_sph    dd 0
 ly_x      dd 0
 gch       dd 0
@@ -4679,6 +4987,8 @@ gcol      dd 0
 vw_x      dd 0
 vw_y      dd 0
 vw_h      dd 0
+vw_select_left  dd 0
+vw_select_right dd 0
 g_cx      dd 0
 g_cy      dd 0
 g_w       dd 0

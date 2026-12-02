@@ -24,6 +24,9 @@ kpanic:
 kpanic2:                                ; сюда прыгает команда panic: eax = 0xFF
     mov esp, 0x90000
     mov [pn_num], eax
+    mov byte [frame_depth], 0
+    call cursor_hide
+    call render_reset
     xor eax, eax
     mov [cw_x], eax
     mov [cw_y], eax
@@ -67,6 +70,7 @@ kpanic2:                                ; сюда прыгает команда
     mov esi, pn_t5
     mov ecx, 410
     call pn_line
+    call render_flush
 .h: hlt
     jmp .h
 

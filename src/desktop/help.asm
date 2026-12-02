@@ -64,6 +64,21 @@ hp_win:
     mov [hp_ox], eax
     mov [hp_oy], ebx
     mov [hp_cur], ecx
+    mov eax, [hp_ox]
+    add eax, 92
+    mov [r_x], eax
+    mov eax, [hp_oy]
+    add eax, 42
+    mov [r_y], eax
+    call hp_bw
+    mov [r_w], ecx
+    mov dword [r_h], 34
+    xor edi, edi
+    mov eax, [hp_cur]
+    cmp al, [hp_on]
+    sete al
+    movzx edi, al
+    call ui_button_rect
     xor eax, eax
     mov [cw_x], eax
     mov [cw_y], eax
@@ -327,6 +342,8 @@ hp_files    db "Double click a disk or folder to open", 0
             db "Right click a file: Rename, Delete, Copy", 0
             db "Right click empty space: create", 0
             db "Back - go up one folder", 0
+            db "Search checks names and text on this disk", 0
+            db "Trash keeps files until permanently deleted", 0
             db 0
 hp_text     db "Type with the keyboard", 0
             db "Select text with the mouse", 0

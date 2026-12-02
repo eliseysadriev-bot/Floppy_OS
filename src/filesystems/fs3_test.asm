@@ -1,7 +1,7 @@
 ; Floppy_147: explicit, disposable-volume-only FSM3 single-file smoke test.
 ; Ctrl+T in Disks on a selected VIRTUAL FSM3 volume creates TEST.TXT containing
 ; "FSM3 OK\n" if the catalog is empty; repeated Ctrl+T verifies its contents.
-; This is NOT a general-purpose file API. FSM2 writers remain disabled on FSM3.
+; This is a diagnostic for empty virtual volumes.
 ;
 ; Input AL: selected dtab index. Output CF=0 verified, CF=1 refused / I/O error.
 fs3_testfile:
@@ -58,14 +58,14 @@ fs3_testfile:
     loop .chkfree
 
     ; Write payload first; it is not referenced until metadata commit.
-    mov edi, FS2_BUF
+    mov edi, FS_HDR_BUF
     mov ecx, 128
     xor eax, eax
     rep stosd
-    mov dword [FS2_BUF], 0x334D5346   ; "FSM3"
-    mov dword [FS2_BUF + 4], 0x0A4B4F20 ; " OK\n"
+    mov dword [FS_HDR_BUF], 0x334D5346   ; "FSM3"
+    mov dword [FS_HDR_BUF + 4], 0x0A4B4F20 ; " OK\n"
     mov eax, [fsd_start]
-    mov ebx, FS2_BUF
+    mov ebx, FS_HDR_BUF
     call lba_write
     jc .fail
 
@@ -118,12 +118,12 @@ fs3_testfile:
     cmp dword [FAT_BUF], 0xFFFFFFFF
     jne .fail
     mov eax, [fsd_start]
-    mov ebx, FS2_BUF
+    mov ebx, FS_HDR_BUF
     call lba_read
     jc .fail
-    cmp dword [FS2_BUF], 0x334D5346
+    cmp dword [FS_HDR_BUF], 0x334D5346
     jne .fail
-    cmp dword [FS2_BUF + 4], 0x0A4B4F20
+    cmp dword [FS_HDR_BUF + 4], 0x0A4B4F20
     jne .fail
     call fs3_catalog_count
     jc .fail

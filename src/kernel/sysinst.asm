@@ -6,7 +6,7 @@ sys_install:
     xor eax, eax
     call fs_setdisk
     jnc .e1
-    ; A failed mount can mean corrupt metadata or future FSM3.
+    ; A failed mount can mean corrupt or unsupported metadata.
     ; Never overwrite C here. First-time blank-C setup is handled by
     ; fs_pc_scan after strict blank-header detection.
     mov al, [lst_st]
@@ -18,14 +18,14 @@ sys_install:
     mov al, [lst_st]
     mov [si_d5], al
     mov eax, 512
-    mov ebx, FS2_BUF
+    mov ebx, FS_HDR_BUF
     call lba_read
     setc byte [si_d6]
-    mov eax, [FS2_BUF]
+    mov eax, [FS_HDR_BUF]
     mov [si_d7], eax
     mov byte [si_err], 1
     jmp .out
-.e1:mov byte [fs_par], 0
+.e1:mov dword [fs3_folder_id], 0
     mov esi, si_flopsys
     call dir_find
     jnc .have                           ; папка уже есть
@@ -34,15 +34,15 @@ sys_install:
     mov byte [si_err], 2
     jmp .out
 .e2:
-    mov [si_ids], al
-    mov [fs_par], al
+    mov [si_ids], ax
+    mov [fs3_folder_id], eax
     mov esi, si_programs
     call si_mkdir
     jnc .e3
     mov byte [si_err], 3
     jmp .out
 .e3:
-    mov [si_ids + 1], al
+    mov [si_ids + 2], ax
     mov esi, si_games
     call si_mkdir
     jnc .e5
@@ -53,8 +53,8 @@ sys_install:
     test esi, esi
     jz .done
     mov edx, [ebx + 12]
-    mov al, [si_ids + edx]
-    mov [fs_par], al
+    movzx eax, word [si_ids + edx * 2]
+    mov [fs3_folder_id], eax
     mov edi, DATA_BUF
     mov esi, [ebx + 4]
     test esi, esi
@@ -90,14 +90,14 @@ sys_install:
     call si_clock
     call si_term
     call si_calendar
-    call si_authors                  ; create C:/flopsys/authors.txt if missing
-    mov byte [fs_par], 0
+    call si_authors
+    mov dword [fs3_folder_id], 0
 .out:
     popad
     ret
 .have:                                  ; flopsys уже есть: если нет папки games (старый диск) - создать
     call dir_last_id
-    mov [fs_par], al
+    mov [fs3_folder_id], eax
     mov esi, si_games
     call dir_find
     jnc .hd
@@ -107,27 +107,51 @@ sys_install:
     call si_clock
     call si_term
     call si_calendar
-    call si_authors                  ; create C:/flopsys/authors.txt if missing
-    mov byte [fs_par], 0
+    call si_authors
+    mov dword [fs3_folder_id], 0
     jmp .out
 
 ; Install a real C:/flopsys/authors.txt for both new and existing disks.
 ; The flopsys directory is already part of the installed system.
-; Store the author credits as an actual FSM2 file; preserve existing edits.
+; Update only the original shipped text and preserve user edits.
+SI_AUTHORS_OLD_RULE equ 19
 si_authors:
     pushad
     xor eax, eax
     call fs_setdisk
     jc .done
-    mov byte [fs_par], 0
+    mov dword [fs3_folder_id], 0
     mov esi, si_flopsys
     call dir_find
     jc .done                          ; do not create extra directories
     call dir_last_id
-    mov [fs_par], al
+    mov [fs3_folder_id], eax
     mov esi, si_authors_file
     call dir_find
-    jnc .done                         ; do not overwrite existing authors.txt
+    jc .write
+    call file_read
+    jc .done
+    cmp eax, si_authors_end - si_authors_content + SI_AUTHORS_OLD_RULE + 1
+    jne .done
+
+    ; Match the old title, separator and remaining text byte for byte.
+    cld
+    mov esi, si_authors_content
+    mov edi, DATA_BUF
+    mov ecx, si_authors_body - si_authors_content
+    repe cmpsb
+    jne .done
+    mov ecx, SI_AUTHORS_OLD_RULE
+    mov al, '='
+    repe scasb
+    jne .done
+    cmp byte [edi], 10
+    jne .done
+    inc edi
+    mov ecx, si_authors_end - si_authors_body
+    repe cmpsb
+    jne .done
+.write:
     mov esi, si_authors_content
     mov edi, DATA_BUF
     mov ecx, si_authors_end - si_authors_content
@@ -137,28 +161,85 @@ si_authors:
     mov ecx, si_authors_end - si_authors_content
     call file_write
 .done:
-    mov byte [fs_par], 0
+    mov dword [fs3_folder_id], 0
     popad
     ret
 
 si_authors_file db "authors.txt", 0
 si_authors_content:
-    incbin "assets/flopsys/authors.txt"
+    %include "src/kernel/authors.inc"
 si_authors_end:
+
+; Update only the previous stock guide. User-edited files are left alone.
+SI_ERROR_OLD_SIZE equ 955
+SI_ERROR_OLD_CRC equ 0x9F8DD197
+si_error_guide:
+    pushad
+    push dword [fs3_folder_id]
+    movzx eax, byte [sys_dsk]
+    call fs_setdisk
+    jc .done
+    mov dword [fs3_folder_id], 0
+    mov esi, si_flopsys
+    call dir_find
+    jc .done
+    call dir_last_id
+    mov [fs3_folder_id], eax
+    mov esi, si_error_file
+    call dir_find
+    jc .create
+    call file_read
+    jc .done
+    cmp eax, SI_ERROR_OLD_SIZE
+    jne .done
+    push dword -1
+    mov edi, esp
+    mov esi, DATA_BUF
+    mov ecx, SI_ERROR_OLD_SIZE
+    call fs3cp_crc_update
+    pop eax
+    not eax
+    cmp eax, SI_ERROR_OLD_CRC
+    jne .done
+    mov dl, 1                          ; replace the previous stock guide
+    jmp .write
+.create:
+    xor edx, edx
+.write:
+    mov esi, si_error_file
+    mov edi, si_error_content
+    mov ecx, si_error_end - si_error_content
+    call fs3_write_buffer
+.done:
+    pop dword [fs3_folder_id]
+    popad
+    ret
+
+si_error_file db "error.txt", 0
+si_error_content:
+    %include "src/kernel/error_guide.inc"
+si_error_end:
 
 ; flopsys/games/boil с игрой Boil.sys и рекордом record.txt (если их ещё нет)
 si_boil:
-    mov byte [fs_par], 0
+    push eax
+    mov al, 9
+    call app_allowed
+    pop eax
+    jc .package_installed
+    ret
+.package_installed:
+    mov dword [fs3_folder_id], 0
     mov esi, si_flopsys
     call dir_find
     jc .x
     call dir_last_id
-    mov [fs_par], al
+    mov [fs3_folder_id], eax
     mov esi, si_games
     call dir_find
     jc .x
     call dir_last_id
-    mov [fs_par], al
+    mov [fs3_folder_id], eax
     mov esi, si_boild
     call dir_find
     jnc .in
@@ -168,7 +249,7 @@ si_boil:
     jmp .in2
 .in:call dir_last_id
 .in2:
-    mov [fs_par], al
+    mov [fs3_folder_id], eax
     mov esi, si_bsys
     call dir_find
     jnc .hr
@@ -190,22 +271,29 @@ si_boil:
     mov ecx, 1
     mov esi, si_brec
     call file_write
-.x: mov byte [fs_par], 0
+.x: mov dword [fs3_folder_id], 0
     ret
 
 ; flopsys/programs/FloItge.sys (если его ещё нет)
 si_itge:
-    mov byte [fs_par], 0
+    push eax
+    mov al, 5
+    call app_allowed
+    pop eax
+    jc .package_installed
+    ret
+.package_installed:
+    mov dword [fs3_folder_id], 0
     mov esi, si_flopsys
     call dir_find
     jc .x
     call dir_last_id
-    mov [fs_par], al
+    mov [fs3_folder_id], eax
     mov esi, si_programs
     call dir_find
     jc .x
     call dir_last_id
-    mov [fs_par], al
+    mov [fs3_folder_id], eax
     mov esi, si_isys
     call dir_find
     jnc .x
@@ -219,24 +307,31 @@ si_itge:
     pop ecx
     mov esi, si_isys
     call file_write
-.x: mov byte [fs_par], 0
+.x: mov dword [fs3_folder_id], 0
     ret
 
 ; flopsys/programs/FloCalendar.sys — actual executable FSYS module.
-; FSM2 file names can occupy 15 bytes for files: type byte at +15 is zero.
+; FSM3 file names can occupy 15 bytes for files: type byte at +15 is zero.
 ; Do not overwrite an already installed file.
 si_calendar:
-    mov byte [fs_par], 0
+    push eax
+    mov al, 6
+    call app_allowed
+    pop eax
+    jc .package_installed
+    ret
+.package_installed:
+    mov dword [fs3_folder_id], 0
     mov esi, si_flopsys
     call dir_find
     jc .missing_dir
     call dir_last_id
-    mov [fs_par], al
+    mov [fs3_folder_id], eax
     mov esi, si_programs
     call dir_find
     jc .missing_dir
     call dir_last_id
-    mov [fs_par], al
+    mov [fs3_folder_id], eax
     mov esi, si_can
     call dir_find
     jnc .x
@@ -257,7 +352,7 @@ si_calendar:
     mov esi, si_can
     call file_write
     jc .write_failed
-.x: mov byte [fs_par], 0
+.x: mov dword [fs3_folder_id], 0
     ret
 .missing_dir:
     mov byte [si_err], 7
@@ -273,17 +368,24 @@ si_can db "FloCalendar.sys", 0
 
 ; flopsys/programs/FloClock.sys (если его ещё нет)
 si_clock:
-    mov byte [fs_par], 0
+    push eax
+    mov al, 4
+    call app_allowed
+    pop eax
+    jc .package_installed
+    ret
+.package_installed:
+    mov dword [fs3_folder_id], 0
     mov esi, si_flopsys
     call dir_find
     jc .x
     call dir_last_id
-    mov [fs_par], al
+    mov [fs3_folder_id], eax
     mov esi, si_programs
     call dir_find
     jc .x
     call dir_last_id
-    mov [fs_par], al
+    mov [fs3_folder_id], eax
     mov esi, si_ckn
     call dir_find
     jnc .x
@@ -302,24 +404,31 @@ si_clock:
 .w: mov ecx, 32
     mov esi, si_ckn
     call file_write
-.x: mov byte [fs_par], 0
+.x: mov dword [fs3_folder_id], 0
     ret
 
 si_ckn      db "FloClock.sys", 0
 
 ; flopsys/programs/FloTerm.sys (если его ещё нет)
 si_term:
-    mov byte [fs_par], 0
+    push eax
+    mov al, 7
+    call app_allowed
+    pop eax
+    jc .package_installed
+    ret
+.package_installed:
+    mov dword [fs3_folder_id], 0
     mov esi, si_flopsys
     call dir_find
     jc .x
     call dir_last_id
-    mov [fs_par], al
+    mov [fs3_folder_id], eax
     mov esi, si_programs
     call dir_find
     jc .x
     call dir_last_id
-    mov [fs_par], al
+    mov [fs3_folder_id], eax
     mov esi, si_trn
     call dir_find
     jnc .x
@@ -338,7 +447,7 @@ si_term:
 .w: mov ecx, 32
     mov esi, si_trn
     call file_write
-.x: mov byte [fs_par], 0
+.x: mov dword [fs3_folder_id], 0
     ret
 
 si_trn      db "FloTerm.sys", 0
@@ -371,12 +480,12 @@ si_d7       dd 0
 si_d1       dd 0
 si_dbg      times 40 db 0
 si_msg      db "boot err 0", 0
-si_ids      db 0, 0, 0
+si_ids      dw 0, 0
 si_flopsys  db "flopsys", 0
 si_programs db "programs", 0
 si_games    db "games", 0
 si_boild    db "boil", 0
-si_bsys     db "FloBoil.sys", 0
+si_bsys     db "boil.sys", 0
 si_brec     db "record.txt", 0
 si_itgep    db "itge_program", 0
 si_isys     db "FloItge.sys", 0

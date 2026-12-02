@@ -28,6 +28,13 @@ tm_build:
     ret
 
 tm_toggle:
+    push eax
+    mov al, 8
+    call app_require
+    pop eax
+    jnc .package_installed
+    ret
+.package_installed:
     xor byte [d2_tm], 1
     jz .c
     mov dl, 9
@@ -56,6 +63,17 @@ tm_box:
 
 tm_draw:
     pushad
+    cmp byte [ui_ru], 0
+    je .width_ready
+    cmp dword [tm_w], 416
+    jae .width_ready
+    mov dword [tm_w], 416
+    mov eax, 792
+    sub eax, [tm_w]
+    cmp [tm_x], eax
+    jle .width_ready
+    mov [tm_x], eax
+.width_ready:
     call tm_build
     mov eax, [tm_x]
     mov [cw_x], eax
@@ -98,8 +116,11 @@ tm_draw:
     mov ecx, 16
     mov edx, 16
     call tm_box
-    mov eax, [tm_w]                     ; заголовок по центру
-    sub eax, 80
+    mov esi, s_tm
+    call strlen
+    shl ecx, 4
+    mov eax, [tm_w]
+    sub eax, ecx
     shr eax, 1
     and eax, -8
     add eax, [tm_x]
@@ -345,7 +366,7 @@ tm_flags    dd d2_tm, d2_main, d2_text, d2_files, d2_calc, d2_paint, d2_itge, d2
 tm_kill     dd tm_k0, tm_k1, text_exit, files_close, calc_exit, paint_close, itge_close, boil_close
             dd tm_k8, tm_k9, tm_k10, tm_k11, dk_close, tm_k13, cal_exit
 s_tmn_it    db "FloItge", 0
-s_tmn_bo    db "FloBoil", 0
+s_tmn_bo    db "boil", 0
 s_tmn_st    db "Setting", 0
 s_tmn_er    db "Error", 0
 s_tmn_cal   db "FloCalendar", 0

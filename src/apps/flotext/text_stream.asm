@@ -312,19 +312,155 @@ txl_mouse:
 .done:
     ret
 
+; Invert only the selection delta in VGA. Glyphs and the document do not
+; change while dragging, so drawing them again would only delay the pointer.
+; EAX/EDX are the old and new ends; line endings have no visible cells.
+txl_invert:
+    pushad
+    cmp eax, edx
+    jbe .ordered
+    xchg eax, edx
+.ordered:
+    cmp eax, edx
+    je .done
+    mov esi, eax
+    mov edi, edx
+    push dword [r_fn]
+    mov dword [r_fn], 0x18
+    mov eax, [txl_top]
+    call txl_at_row
+    mov ebp, eax
+    mov ebx, 86
+.row:
+    cmp ebx, 598
+    jae .finish
+    cmp ebp, edi
+    jae .finish
+    mov eax, ebp
+    call txl_line
+    mov ecx, eax
+    mov eax, esi
+    cmp eax, ebp
+    cmovb eax, ebp
+    cmp edx, edi
+    cmova edx, edi
+    cmp eax, edx
+    jae .next
+    sub eax, ebp
+    shl eax, 4
+    cmp eax, 780
+    jae .next
+    mov [r_x], eax
+    sub edx, ebp
+    shl edx, 4
+    cmp edx, 780
+    jbe .right
+    mov edx, 780
+.right:
+    sub edx, eax
+    mov [r_w], edx
+    mov [r_y], ebx
+    mov dword [r_h], 32
+    mov dword [r_c], C_WHITE
+    call fill_rect
+.next:
+    cmp ecx, ebp
+    jbe .finish
+    mov ebp, ecx
+    add ebx, 32
+    jmp .row
+.finish:
+    pop dword [r_fn]
+.done:
+    popad
+    ret
+
+; Restore the character under the old caret, then draw the new caret
+; only when the selection is empty. Caret pixels are not an XOR overlay.
+txl_erase_caret:
+    pushad
+    xor ebp, ebp
+    jmp txl_caret
+
+txl_draw_caret:
+    pushad
+    mov ebp, 1
+
+txl_caret:
+    call txl_selection
+    cmp eax, edx
+    jne .done
+    call txl_locate
+    mov eax, [txl_row]
+    sub eax, [txl_top]
+    cmp eax, 16
+    jae .done
+    shl eax, 5
+    add eax, 86
+    mov [r_y], eax
+    mov [t_y], eax
+    mov eax, [txl_pos]
+    sub eax, [txl_start]
+    shl eax, 4
+    cmp eax, 780
+    jae .done
+    mov [r_x], eax
+    mov [t_x], eax
+    mov dword [r_h], 32
+    test ebp, ebp
+    jz .restore
+    mov dword [r_w], 2
+    mov dword [r_c], C_BLACK
+    call fill_rect
+    jmp .done
+.restore:
+    mov ecx, 780
+    sub ecx, eax
+    cmp ecx, 16
+    jbe .width
+    mov ecx, 16
+.width:
+    mov [r_w], ecx
+    mov dword [r_c], C_WHITE
+    call fill_rect
+    mov eax, [txl_pos]
+    cmp eax, [txl_size]
+    jae .done
+    mov al, [TXL_DATA+eax]
+    cmp al, 32
+    jb .done
+    CHKHI al, .done
+    mov [t2_tmp], al
+    mov esi, t2_tmp
+    mov dword [r_c], C_BLACK
+    call draw_big
+.done:
+    popad
+    ret
+
 txl_click:
+    call txl_erase_caret
+    call txl_selection
+    call txl_invert
     call txl_mouse
     mov [txl_pos], eax
     mov [txl_anchor], eax
     mov byte [sel_drag], 1
-    jmp text_draw
+    call txl_draw_caret
+    jmp mn_over
 
 txl_drag:
     call txl_mouse
     cmp eax, [txl_pos]
     je .done
+    push eax
+    call txl_erase_caret
+    pop eax
+    mov edx, [txl_pos]
     mov [txl_pos], eax
-    jmp text_draw
+    call txl_invert
+    call txl_draw_caret
+    call mn_over
 .done:
     ret
 

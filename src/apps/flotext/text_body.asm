@@ -7,12 +7,41 @@ TX_N    equ 49 * TX_ROWS
 TX_SAVED equ 0x1B0000                 ; last successfully saved/opened FloText document (4900 bytes)
 
 text_open:
+    xor al, al
+    jmp text_open_document
+
+text_open_note:
+    mov al, 1
+text_open_document:
+    push eax
+    mov al, 0
+    call app_require
+    pop eax
+    jnc .package_installed
+    ret
+.package_installed:
     cmp byte [d2_text], 0
     jne .r
+    push eax
     mov al, 2
     call z_hide_others
     call splash_start
-    call text_blank                     ; каждый новый запуск - пустой текст
+    call text_blank
+    pop eax
+    test al, al
+    jz .show
+    mov byte [tx_note_mode], 1
+    push dword [f_size]
+    mov ecx, [tx_note_len]
+    mov [f_size], ecx
+    mov esi, TX_NOTE_DATA
+    mov edi, DATA_BUF
+    cld
+    rep movsb
+    call text_unpack
+    pop dword [f_size]
+    call text_snapshot
+.show:
     mov byte [d2_text], 1
     mov byte [t_menu], 0
     call wait_end
@@ -26,6 +55,7 @@ text_blank:
     xor eax, eax
     rep stosb
     mov byte [t2_dsk], 0xFF
+    mov byte [tx_note_mode], 0
     mov byte [txl_mode], 0
     mov dword [t2_fs3parent], 0
     mov byte [t2_nm], 0
@@ -93,6 +123,15 @@ text_close:
 
 text_draw:
     pushad
+    pushad
+    mov dword [r_x], 4
+    mov dword [r_y], 42
+    mov dword [r_w], 80
+    mov dword [r_h], 34
+    xor edi, edi
+    call ui_button_rect
+    popad
+    call frame_begin
     RECT 0, 0, 800, 600, C_WHITE
     RECT 0, 38, 800, 2, C_BLACK
     call make_title
@@ -144,6 +183,18 @@ text_draw:
     cmp byte [t_menu], 0
     je .e
 .menu:
+    pushad
+    mov dword [r_x], 6
+    mov dword [r_y], 82
+    mov dword [r_w], 332
+    mov dword [r_h], 36
+    xor edi, edi
+    mov ecx, 4
+.register_menu_row:
+    call ui_button_rect
+    add dword [r_y], 36
+    loop .register_menu_row
+    popad
     RECT 8, 82, 336, 152, C_BLACK
     RECT 4, 78, 336, 152, C_BLACK
     RECT 6, 80, 332, 148, C_WHITE
@@ -178,6 +229,7 @@ text_draw:
     call draw_big
     mov dword [t_x], 12
 .e: call mn_pdraw
+    call frame_end
     popad
     ret
 
@@ -1022,6 +1074,13 @@ text_unpack:
 
 ; Открыть файл esi (имя с .txt) на диске al в окне Text
 text_open_named:
+    push eax
+    mov al, 0
+    call app_require
+    pop eax
+    jnc .package_installed
+    ret
+.package_installed:
     pushad
     ; AL carries the selected disk. Do not overwrite it while reading
     ; the 16-bit FSM3 parent folder: nested folder IDs are not disk IDs.
@@ -1034,9 +1093,7 @@ text_open_named:
     jnz .c
     mov al, [on_disk]
     call fs_setdisk
-    jnc .legacy
-    cmp byte [lst_st], 3
-    jne .error
+    jc .error
     cmp word [BOOT_EXT_KB], TXL_MEMORY_KB
     jb .legacy
     mov esi, fn_buf
@@ -1058,6 +1115,7 @@ text_open_named:
     mov byte [txl_mode], 0
     call text_snapshot
 .loaded:
+    mov byte [tx_note_mode], 0
     xor eax, eax
     cmp byte [lst_st], 3
     jne .parent
@@ -1095,25 +1153,30 @@ text_save:
     pushad
     cmp byte [t2_dsk], 0xFF
     jne .have
+    cmp byte [tx_note_mode], 0
+    jne .note
     mov al, 1
     call dlg_open
     jmp .r
+.note:
+    call text_pack
+    mov [tx_note_len], ecx
+    mov esi, DATA_BUF
+    mov edi, TX_NOTE_DATA
+    cld
+    rep movsb
+    call text_snapshot
+    jmp .r
 .have:
     call wait_start
-    mov esi, t2_nm
-    call mkname
     mov al, [t2_dsk]
     call fs_setdisk
-    jnc .selected
-    ; A known FSM3 volume is reported via lst_st, not CF=0.
-    cmp byte [lst_st], 3
-    jne .error
-.selected:
+    jc .error
     mov al, [t2_par]
     mov [fs_par], al
     mov eax, [t2_fs3parent]
     mov [fs3_folder_id], eax
-    mov esi, fn_buf
+    mov esi, t2_nm
     mov dl, 1
     call text_write_to
     jc .error
@@ -1160,6 +1223,7 @@ text_write_to:
 .too_big:
     stc
     ret
+tx_note_mode db 0
 s_ftx       db "FloText", 0
 
 s_k_s   db "Ctrl + S", 0

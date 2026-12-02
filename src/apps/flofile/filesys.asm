@@ -67,6 +67,7 @@ times 0x100 - ($ - $$) db 0
     db 0, 0, 0, 0                       ; d2_files, d2_err, d2_nm, fl_cnt
     db 0, 0, 0, 0                       ; fl_scr
     dd 0                                ; fl_sbo
+    dd 0, 0, 12, 0, 0, 130, 384, 32 ; tools count, scroll, visible, mode, pixel scroll, y, height, step
 times 0x200 - ($ - $$) db 0
 
 s_cancel         db "Cancel", 0
@@ -74,6 +75,9 @@ s_file           db "File", 0
 s_exit           db "Exit", 0
 
 %include "src/apps/flofile/files_body.asm"
+
+%include "src/apps/flofile/file_tools.asm"
+%include "src/apps/flofile/file_tools_ui.asm"
 
 MODSIZE equ 48
 times MODSIZE * 512 - ($ - $$) db 0

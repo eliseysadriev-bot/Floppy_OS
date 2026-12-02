@@ -3,11 +3,20 @@
 
 ; FloFile: проводник
 files_open:
+    push eax
+    mov al, 1
+    call app_require
+    pop eax
+    jnc .package_installed
+    ret
+.package_installed:
     cmp byte [d2_files], 0
     jne .r
     mov al, 1
     call z_hide_others
     call splash_start
+    mov byte [fx_mode], 0
+    mov byte [fx_menu], 0
     mov byte [d2_files], 1
     mov byte [fl_view], 0
     mov byte [fl_scr], 0
@@ -31,6 +40,8 @@ files_open:
 
 ; flopsys из main: FloFile сразу внутри системной папки на диске C (настоящая папка flopsys)
 files_open_sys:
+    mov byte [fx_mode], 0
+    mov byte [fx_menu], 0
     mov al, 1
     call z_hide_others
     call splash_start
@@ -52,12 +63,13 @@ files_open_sys:
     xor eax, eax
     call fs_setdisk
     jc .go
-    mov byte [fs_par], 0
+    mov dword [fs3_folder_id], 0
     mov esi, s_system16
     call dir_find
     jc .go
     call dir_last_id                   ; al = номер папки flopsys
-    mov [fl_par], al
+    mov [fl_fs3parent], ax
+    mov word [fl_fs3stack], 0
     mov byte [fl_stk], 0
     mov byte [fl_pl], 6
     mov byte [fl_dep], 1
@@ -81,7 +93,31 @@ files_open_sys:
     call wait_end
     jmp redraw
 
+; Translate the label without looking up the drive letter or the path suffix.
+fl_draw_disk_heading:
+    pushad
+    cmp esi, s_dk
+    je .prefix
+    cmp esi, fl_path
+    jne .draw
+.prefix:
+    push esi
+    mov esi, s_disk_label
+    call draw_big
+    call strlen
+    shl ecx, 4
+    add [t_x], ecx
+    pop esi
+    add esi, 5
+.draw:
+    call draw_big
+    popad
+    ret
+
 files_close:
+    mov byte [fx_mode], 0
+    mov byte [fx_menu], 0
+    mov byte [fx_drag], 0
     mov byte [d2_files], 0
     mov byte [d2_nm], 0
     mov byte [d2_fmenu], 0
@@ -92,21 +128,19 @@ files_close:
 
 ; Список файлов выбранного диска
 files_list:
+    jmp fx_list
+files_list_legacy:
     pushad
     mov byte [fl_sel], 0xFF             ; после любого обновления списка выделения нет
-    ; In the FSM3 preview fs_par is repurposed as a 0..31 page number.
-    ; On FSM2 disks it retains the legacy folder ID.
-    mov al, [fl_par]
-    cmp byte [fl_fs3view], 0
-    je .set_folder
     mov al, [fl_fs3page]
-.set_folder:
     mov [fs_par], al
     movzx eax, word [fl_fs3parent]
     mov [fs3_folder_id], eax
     movzx eax, byte [fl_disk]
     mov edi, fl_names
     call fs_list
+    mov byte [fs_par], 0
+    mov dword [fs3_folder_id], 0
     mov esi, fs3_list_hi
     mov edi, fl_ids_hi
     mov ecx, 33
@@ -140,7 +174,17 @@ files_list:
     ret
 
 files_draw:
+    cmp byte [fx_mode], 0
+    jne fx_draw
     pushad
+    pushad
+    mov dword [r_x], 4
+    mov dword [r_y], 42
+    mov dword [r_w], 80
+    mov dword [r_h], 34
+    xor edi, edi
+    call ui_button_rect
+    popad
     xor eax, eax
     mov [cw_x], eax
     mov [cw_y], eax
@@ -189,6 +233,7 @@ files_draw:
     mov [s_dk + 5], al
     mov [s_dkf + 5], al
     mov [s_dkp + 5], al
+    mov [fl_path + 5], al
     mov esi, s_dk
     cmp byte [fl_dep], 0
     je .tt
@@ -201,7 +246,7 @@ files_draw:
 .tt:mov dword [t_x], 24
     mov dword [t_y], 92
     mov dword [r_c], C_BLACK
-    call draw_big
+    call fl_draw_disk_heading
     cmp byte [fl_fs3view], 0
     je .no_fs3_label
     mov dword [t_x], 370
@@ -210,9 +255,9 @@ files_draw:
     mov esi, s_fs3_preview
     call draw_big
 .no_fs3_label:
-    mov eax, 716
+    mov eax, 700
     mov ebx, 42
-    mov ecx, 80
+    mov ecx, 96
     mov edx, 34
     mov esi, s_back
     xor edi, edi
@@ -280,26 +325,7 @@ files_draw:
     call sbar
     mov dword [sb_w], 16
 .menu:
-    cmp byte [d2_fmenu], 0
-    je .fe
-    RECT 8, 84, 264, 88, C_BLACK
-    RECT 4, 80, 264, 88, C_BLACK
-    RECT 6, 82, 260, 84, C_WHITE
-    mov dword [r_c], C_BLACK
-    mov dword [t_x], 12
-    mov dword [t_y], 86
-    mov esi, s_dk_t
-    call draw_big
-    mov dword [t_x], 124
-    mov esi, s_k_d
-    call draw_big
-    mov dword [t_x], 12
-    mov dword [t_y], 130
-    mov esi, s_exit
-    call draw_big
-    mov dword [t_x], 124
-    mov esi, s_k_e
-    call draw_big
+    call fx_normal_draw
 .fe:cmp byte [d2_ctx], 0
     je .fn
     call ctx_draw
@@ -345,7 +371,7 @@ pc_card:
     mov [t_y], eax
     mov dword [r_c], C_BLACK
     mov esi, s_dk
-    call draw_big
+    call fl_draw_disk_heading
     mov al, [pc_st + ebp]
     test al, al
     jz .ok
@@ -448,6 +474,19 @@ pc_card:
 ; Что под мышью в Files: 27 File, 28 Exit, 36 Disks, 150..157 карточки дисков, 29 Back, 80..93 строки,
 ; 95 Delete (меню у файла), 96 - мимо меню
 files_hit:
+    cmp byte [d2_nm], 0
+    jne .legacy
+    cmp byte [d2_pr], 0
+    jne .legacy
+    call fx_hit
+    test al, al
+    jnz .return
+    cmp byte [fx_mode], 0
+    jne .return
+.legacy:
+    jmp files_hit_legacy
+.return:ret
+files_hit_legacy:
     cmp byte [d2_pr], 0
     jne pr_hit
     cmp byte [d2_nm], 0
@@ -632,7 +671,7 @@ files_hit:
     je .z
     add al, 150
     ret
-.v1:cmp esi, 716
+.v1:cmp esi, 700
     jb .r1
     cmp esi, 796
     ja .r1
@@ -665,6 +704,15 @@ files_hit:
 
 ; Нажали мышью в Files: al - что
 files_press:
+    cmp byte [d2_nm], 0
+    jne .legacy
+    cmp byte [d2_pr], 0
+    jne .legacy
+    call fx_press
+    jc .return
+.legacy:jmp files_press_legacy
+.return:ret
+files_press_legacy:
     ; Keep legacy Open With and Paint actions blocked on FSM3.
     ; Copy now records the FSM3 parent; Ctrl+V uses the streaming path.
     cmp byte [fl_fs3view], 0
@@ -809,10 +857,6 @@ files_press:
     mov [fl_ct], edx
     jmp files_draw
 .fr2:
-    ; FSM3 read-only preview: open ordinary .txt in FloText,
-    ; without exposing folder traversal or any FSM2 write operations.
-    cmp byte [fl_fs3view], 0
-    je .legacy_open
     movzx esi, al
     shl esi, 4
     cmp byte [fl_names + esi + 15], 1
@@ -822,27 +866,9 @@ files_press:
     jmp files_draw
 .fs3_file:
     lea esi, [fl_names + esi]
-    call fl_istxt
-    jnc files_draw               ; only .txt files are opened here
     movzx eax, word [fl_fs3parent]
     mov [fs3_folder_id], eax
-    mov byte [fs_par], 0          ; legacy parent is not used for FSM3
-    mov al, [fl_disk]
-    jmp text_open_named
-.legacy_open:
-    movzx esi, al
-    shl esi, 4
-    cmp byte [fl_names + esi + 15], 1
-    jne .nfo
-    call fl_enter                       ; папка: войти
-    call wait_start
-    call files_list
-    call wait_end
-    jmp files_draw
-.nfo:
-    add esi, fl_names
-    mov dl, [fl_par]
-    mov [fs_par], dl
+    mov byte [fs_par], 0
     cmp byte [fl_insys], 0
     je .nsy
     call fl_istxt                       ; .txt внутри flopsys (например record.txt) открывается как обычный текст
@@ -1035,6 +1061,15 @@ fl_prot:
 
 ; Стрелки вверх (0x90) и вниз (0x91) в Files и Esc
 files_key:
+    cmp byte [d2_nm], 0
+    jne .legacy
+    cmp byte [d2_pr], 0
+    jne .legacy
+    call fx_key
+    jc .return
+.legacy:jmp files_key_legacy
+.return:ret
+files_key_legacy:
     cmp byte [d2_pr], 0
     jne pr_key
     cmp byte [d2_nm], 0
@@ -1059,7 +1094,6 @@ files_key:
 .a: cmp byte [fl_view], 0
     je .r
     ; FSM3 listing: Ctrl+N next 32 records; Ctrl+P previous.
-    ; Paging never invokes the legacy FSM2 writer.
     cmp byte [fl_fs3view], 0
     je .legacy_keys
     cmp al, 14                         ; Ctrl+N
@@ -1108,7 +1142,7 @@ files_key:
     jmp files_draw
 .r: ret
 
-; Copy files and FSM2 folders using the selected catalog row.
+; Copy the selected regular file.
 fl_copy:
     pushad
     cmp al, [fl_cnt]
@@ -1116,13 +1150,8 @@ fl_copy:
     movzx esi, al
     shl esi, 4
     add esi, fl_names
-    mov dl, 1
     cmp byte [esi + 15], 1
-    jne .kind
-    cmp byte [fl_fs3view], 0
-    jne .r
-    inc dl
-.kind:
+    je .r
     mov edi, fclip_nm
     mov ecx, 16
     cld
@@ -1135,22 +1164,13 @@ fl_copy:
     mov edi, fclip_volume
     mov ecx, 10                    ; letter, ATA drive and extent
     rep movsb
-    mov byte [fclip_fs3], 0
-    cmp byte [fl_fs3view], 1
-    jne .fsm2
-    mov ax, [fl_fs3parent]
-    mov [fclip_fs3parent], ax
-    mov byte [fclip_fs3], 1
-    jmp .ready
-.fsm2:
-    mov al, [fl_par]
-    mov [fclip_par], al
-.ready:
-    mov [fclip_ok], dl
+    movzx eax, word [fl_fs3parent]
+    mov [fclip_parent], eax
+    mov byte [fclip_ok], 1
 .r: popad
     ret
 
-; Paste a copied file or a legacy folder into the current FSM3 directory.
+; Paste a copied file into the current FSM3 directory.
 fl_fs3paste:
     pushad
     cmp byte [fclip_ok], 0
@@ -1164,14 +1184,8 @@ fl_fs3paste:
     cld
     repe cmpsb
     jne .failed                   ; selection changed while the clipboard was retained
-    movzx eax, byte [fclip_par]
-    xor ecx, ecx
-    cmp byte [fclip_fs3], 1
-    jne .source
-    movzx eax, word [fclip_fs3parent]
-    mov cl, 3
-.source:
-    mov ch, [fclip_ok]
+    mov eax, [fclip_parent]
+    mov ch, 1
     mov bl, [fclip_dsk]
     mov bh, [fl_disk]
     movzx edx, word [fl_fs3parent]
@@ -1190,6 +1204,8 @@ fl_fs3paste:
 
 ; Правая кнопка в Files: на файле - Rename и Delete, на пустом месте - Create
 files_rclick:
+    cmp byte [fx_mode], 0
+    jne fx_rclick
     cmp byte [d2_pr], 0
     jne .r
     cmp byte [d2_nm], 0
@@ -1274,7 +1290,17 @@ files_rclick:
 .xc:cmp dword [ctx_y], 476
     jbe .dr
     mov dword [ctx_y], 476
-.dr:jmp ctx_draw
+ .dr:
+    cmp byte [d2_ctx], 1
+    jne .draw_ready
+    call ctx_wid
+    mov eax, 792
+    sub eax, [ctx_w]
+    cmp [ctx_x], eax
+    jle .draw_ready
+    mov [ctx_x], eax
+.draw_ready:
+    jmp ctx_draw
 .r: ret
 
 ; Меню: у файла (Rename, Delete), на пустом месте (Create), выбор Folder / Text
@@ -1424,7 +1450,35 @@ ctx_wid:
     cmp dword [ctx_w], 256
     jae .rr
     mov dword [ctx_w], 256
-.rr:ret
+.rr:
+    cmp byte [ui_ru], 0
+    je .done
+    cmp byte [d2_ctx], 1
+    jne .done
+    cmp byte [ctx_m], 0
+    jne .done
+    pushad
+    xor ebp, ebp
+.open_labels:
+    movzx eax, byte [ctx_k]
+    cmp ebp, eax
+    jae .measured
+    movzx eax, byte [ctx_t]
+    lea eax, [eax*2+ebp]
+    mov esi, [ctx_ol+eax*4]
+    call strlen
+    shl ecx, 4
+    add ecx, 16
+    cmp ecx, [ctx_w]
+    jbe .next_label
+    mov [ctx_w], ecx
+.next_label:
+    inc ebp
+    jmp .open_labels
+.measured:
+    popad
+.done:
+    ret
 
 ; Файл с номером al: сколько программ могут его открыть (ctx_k) и какого он типа (ctx_t: 0 .pcf, 1 .txt, 2 .sga)
 fl_openk:
@@ -1527,6 +1581,8 @@ ctx_menu3:
 
 ; Нажали Delete
 files_delete:
+    cmp byte [ctx_m], 0
+    je fx_recycle
     mov byte [d2_ctx], 0
     cmp byte [ctx_m], 0
     je .fl
@@ -1577,6 +1633,8 @@ files_delete:
 ; FSM3 folder navigation: slot+1 is 16-bit, never truncate to fl_par.
 ; FloFile still uses its existing path/depth UI for both filesystem versions.
 fl_fs3enter:
+    jmp fx_enter_folder
+fl_fs3enter_old:
     pushad
     movzx edx, al                    ; preserve clicked row before using AX
     movzx ebx, byte [fl_dep]
@@ -1602,6 +1660,8 @@ fl_fs3enter:
     ret
 
 fl_fs3up:
+    jmp fx_up_folder
+fl_fs3up_old:
     pushad
     movzx ebx, byte [fl_dep]
     test ebx, ebx
@@ -1653,8 +1713,6 @@ fl_enter:
     jnz .cn
     test ebx, ebx
     jnz .ni
-    cmp byte [fl_fs3view], 1
-    je .ni                         ; FSM3 folder names are ordinary folders
     push eax
     call fl_main                        ; flopsys на главном диске
     cmp [fl_disk], al
@@ -1973,14 +2031,12 @@ nm_commit:
 .z2:
     mov al, [fl_disk]
     call fs_setdisk
-    jnc .fsm2
-    cmp byte [lst_st], 3
-    jne .e7
+    jc .e7
     cmp byte [fl_fs3view], 1
     jne .e7
     movzx eax, word [fl_fs3parent]
     mov [fs3_folder_id], eax
-    mov byte [fs_par], 0          ; FSM2 parent not used by FSM3
+    mov byte [fs_par], 0
     cmp byte [d2_nm], 2
     je .fs3_txt
     cmp byte [d2_nm], 1
@@ -2007,52 +2063,8 @@ nm_commit:
     call dir_rename
     jc .e5
     jmp .ok
-.fsm2:
-    mov al, [fl_par]
-    mov [fs_par], al
-    cmp byte [d2_nm], 3
-    je .ren
-    mov esi, nm_full                    ; такое имя уже есть?
-    call dir_find
-    jnc .e5
-    cmp byte [d2_nm], 2
-    je .txt
-    cmp byte [d2_nm], 4
-    je .pcf
-    mov esi, nm_full
-    call dir_mkdir
-    jc .e7
-    jmp .ok
-.txt:
-    mov esi, nm_full
-    xor ecx, ecx
-    call file_write
-    jc .e7
-    jmp .ok
-.pcf:                                   ; пустой белый рисунок 680 x 500 (формат PCF1)
-    mov edi, DATA_BUF
-    mov dword [edi], 0x31464350
-    mov dword [edi + 4], 680
-    mov dword [edi + 8], 500
-    mov dword [edi + 12], 0
-    add edi, 16
-    mov ecx, 42500
-    mov eax, 0xFFFFFFFF
-    cld
-    rep stosd
-    mov esi, nm_full
-    mov ecx, 170016
-    call file_write
-    jc .e7
-    jmp .ok
-.ren:
-    movzx esi, byte [ctx_i]
-    shl esi, 4
-    add esi, fl_names
-    mov edx, nm_full
-    call dir_rename
-    jc .e5
-.ok:mov byte [nm_min], 0
+.ok:
+    mov byte [nm_min], 0
     mov byte [d2_nm], 0
     call files_list
     popad
@@ -2191,8 +2203,6 @@ fl_fs3parent dw 0                     ; current FSM3 parent ID: 0..1024
 fl_fs3stack times 5 dw 0             ; 16-bit parent navigation history
 fl_ids_hi   times 34 db 0             ; upper byte of FSM3 entry IDs
 fclip_volume times 10 db 0          ; source from dtab at the time of copying
-fclip_fs3 db 0                          ; clipboard contains FSM3 source
-fclip_fs3parent dw 0                   ; full 16-bit source parent ID
 d2_fmenu    db 0
 d2_ctx      db 0
 ctx_m       db 0
@@ -2225,6 +2235,7 @@ pc_h        dd 0
 e_l1        dd 0
 e_l2        dd 0
 s_files     db "FloFile", 0
+s_disk_label db "Disk ", 0
 s_dk        db "Disk X", 0
 s_dkf       db "Disk X/flopsys", 0
 s_dkp       db "Disk X/flopsys/programs", 0
@@ -2280,8 +2291,8 @@ pr_open:
     movzx eax, byte [fl_disk]
     call fs_setdisk
     jc .nf
-    mov al, [fl_par]
-    mov [fs_par], al
+    movzx eax, word [fl_fs3parent]
+    mov [fs3_folder_id], eax
     mov esi, pr_name
     call dir_find
     jc .nf

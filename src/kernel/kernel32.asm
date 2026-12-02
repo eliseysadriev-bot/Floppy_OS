@@ -78,6 +78,7 @@ times 0x600 - ($ - $$) db 0
 
 start:
     cld
+    call hibernate_init
     ; После BIOS-чтения itge + FloCalendar переносим календарь из временного
     ; диапазона файловых буферов 0x50000..0x51FFF в свободную RAM 0x54000.
     ; До disk_init / fs_pc_scan эта область ещё не используется.
@@ -90,32 +91,45 @@ start:
     xor eax, eax
     rep stosd
     call font_init
+    call render_init
     call set_palette
-    call draw_desktop
-    mov dword [wait_min], WAIT_BOOT
+    call bs_start                       ; cover startup before any disk work
     call disk_init
+    call bs_progress
     call boot_main
-    call st_load                        ; сохранённые настройки из Settings
-    call fs_pc_scan                     ; пустые диски форматируются сами, чтобы сразу можно было сохранять
-    call calendar_reload_ata            ; проверить реальное содержимое FloCalendar в pm.img через ATA
-    call sys_install                    ; на диске C - настоящая папка flopsys с программами
+    call hibernate_boot                 ; a valid saved session resumes directly
+    call bs_progress
+    call st_load
+    call bs_progress
+    call fs_pc_scan
+    call bs_progress
+    call calendar_reload_ata
+    call bs_progress
+    call sys_install
+    call bs_progress
+    call app_sync_files
+    call si_error_guide
+    call bs_progress
     call idt_init
     call mouse_init
     sti
     call wait_end
-    call ist_check                      ; first check installation: no boot splash before installer
+    call ist_check                      ; determine the next screen without drawing it
+    call wl_check
+    call bs_finish
     cmp byte [d2_ist], 0
-    jne .installation_pending
-    call bs_finish                      ; 4-second splash only for already installed OS
-    call redraw
-.installation_pending:
-    call wl_check                       ; окно welcome
+    jne .show_start_screen
     cmp byte [d2_wl], 0
-    je .nwl0
-    call redraw
-.nwl0:
+    jne .show_start_screen
+    cmp byte [tv_startup], 1
+    je .start_shell
+.show_start_screen:
+    call redraw                         ; installer, welcome or the ready desktop
+.start_shell:
+    call tv_boot
     call cursor_show
     mov byte [fs3_alert_ready], 1
+desktop_loop:
 .main:
     cmp byte [fs3_alert_pending], 0
     je .no_fs3_alert
@@ -126,16 +140,21 @@ start:
 .no_fs3_alert:
     hlt
     call keys
+    call tv_resume
     cmp byte [fs3_alert_active], 0
     jne .main                        ; ignore mouse/background drawing in alert
     call clock_tick
     cmp byte [m_dirty], 0
     je .main
     mov byte [m_dirty], 0
+    cmp byte [tv_active], 0
+    jne .mouse_dispatch
     call paint_sync
+.mouse_dispatch:
     call cursor_hide
     call mouse_event
     call cursor_show
+    call tv_resume
     jmp .main
 
 ; Перед перерисовкой курсора и фигур ждём обратный ход луча монитора: курсор и фигура не рвутся посреди кадра, мерцает меньше
@@ -200,23 +219,17 @@ keys:
     call cursor_show
     jmp .l
 .nwk:
+    cmp byte [tv_active], 0
+    je .desktop_key
+    call cursor_hide
+    call tr_key
+    call cursor_show
+    jmp .l
+.desktop_key:
     cmp byte [pw_open], 0
     je .not_power_key
-    cmp al, 5                      ; Ctrl+E = System > File > Exit
-    je .power_cancel_key
-    cmp al, 27                     ; Escape cancels power dialog
-    je .power_cancel_key
-    cmp al, 13                     ; Enter confirms power off
-    jne .l
-    cmp byte [pw_min], 0           ; hidden dialog must not activate on Enter
-    jne .l
     call cursor_hide
-    call power_off
-.power_cancel_key:
-    call cursor_hide
-    mov byte [pw_open], 0
-    mov byte [pw_min], 0
-    call redraw
+    call power_dialog_key
     call cursor_show
     jmp .l
 .not_power_key:
@@ -399,7 +412,27 @@ set_palette:
     jmp pal_theme
 
 draw_desktop:
+    call frame_begin
+    call draw_desktop_scene
+    jmp frame_end
+
+draw_desktop_scene:
     pushad
+    cmp byte [render_ready], 0
+    je .background
+    cmp byte [render_desktop_valid], 0
+    je .background
+    mov esi, RENDER_DESKTOP
+    mov edi, RENDER_CANVAS
+    mov ecx, 800*600/4
+    rep movsd
+    mov dword [r_x], 0
+    mov dword [r_y], 0
+    mov dword [r_w], 800
+    mov dword [r_h], 600
+    call render_mark
+    jmp .buttons
+.background:
     RECT 0, 0, 800, 600, 3
     xor ebx, ebx                        ; фон: тонкие полоски через пиксель
 .s: mov eax, ebx
@@ -416,6 +449,14 @@ draw_desktop:
     CRECT 13, 13, 388, 290, C_BLACK, 3, 2, 2, 4     ; окно: жёсткая тень
     CRECT 8, 8, 383, 285, C_BLACK, 3, 2, 2, 4
     CRECT 9, 9, 382, 284, C_WHITE, 2, 1, 1, 3
+    cmp byte [render_ready], 0
+    je .buttons
+    mov esi, RENDER_CANVAS
+    mov edi, RENDER_DESKTOP
+    mov ecx, 800*600/4
+    rep movsd
+    mov byte [render_desktop_valid], 1
+.buttons:
     call draw_button
     call draw_about_btn
     call draw_settings_btn
@@ -657,6 +698,12 @@ crect:
 
 ; Крупная строка esi (16x32): шрифт BIOS 8x16, каждая точка - квадрат 2x2. Точка t_x, t_y, цвет r_c
 draw_big:
+    cmp byte [render_ready], 0
+    je .legacy
+    cmp dword [r_fn], 0
+    jne .legacy
+    jmp render_big
+.legacy:
     pushad
     call ui_tr
     mov eax, [t_x]
@@ -736,6 +783,16 @@ fill_rect:
     jle .skip
     mov [r_y], eax
     mov [r_h], edx
+    cmp byte [render_ready], 0
+    je .legacy_buffer
+    call render_rect
+    jmp .skip
+.legacy_buffer:
+    cmp byte [scroll_frame_active], 0
+    je .screen
+    call scroll_frame_rect
+    jmp .skip
+.screen:
     call fill_rect0
 .skip:
     pop dword [r_h]
@@ -835,6 +892,11 @@ put_byte:
     pop edx
     pop eax
     ret
+
+%include "src/kernel/scroll_frame.asm"
+%include "src/kernel/render_dirty.asm"
+%include "src/kernel/ui_controls.asm"
+%include "src/kernel/app_profiles.asm"
 
 ; прерывания
 IDT     equ 0x40000
@@ -961,6 +1023,15 @@ kbd_irq:
 .ne1:
     mov bl, al
     and bl, 0x7F
+    cmp bl, 0x13
+    jne .not_restore_r
+    mov bl, al
+    and bl, 0x80
+    xor bl, 0x80
+    mov [kbd_restore_r], bl
+.not_restore_r:
+    mov bl, al
+    and bl, 0x7F
     cmp bl, 0x2A
     je .sh
     cmp bl, 0x36
@@ -975,6 +1046,13 @@ kbd_irq:
     jne .nt
     cmp byte [ctrl], 0
     je .nt
+    cmp byte [d2_files], 0
+    je .layout_tab
+    cmp byte [kbd_restore_r], 0
+    je .layout_tab
+    mov al, 0x9E
+    jmp .p2
+.layout_tab:
     xor byte [kb_ru], 1
     jmp .e
 .nt:cmp al, 0x39
@@ -1087,6 +1165,28 @@ mouse_init:
     out 0x60, al
     mov al, 0xF6                        ; настройки по умолчанию
     call mouse_send
+    mov byte [mouse_packet_size], 3
+    mov al, 0xF3
+    call mouse_send
+    mov al, 200
+    call mouse_send
+    mov al, 0xF3
+    call mouse_send
+    mov al, 100
+    call mouse_send
+    mov al, 0xF3
+    call mouse_send
+    mov al, 80
+    call mouse_send
+    mov al, 0xF2
+    call mouse_send
+    call kbc_wait_out
+    in al, 0x60
+    cmp al, 3
+    jne .stream
+    mov byte [mouse_packet_size], 4
+.stream:
+    mov byte [mp_i], 0
     mov al, 0xF4                        ; присылай движения
     call mouse_send
     popad
@@ -1120,9 +1220,17 @@ mouse_irq:
     jz .done
 .ok:mov [mp + ebx], al
     inc ebx
-    cmp ebx, 3
+    movzx ecx, byte [mouse_packet_size]
+    cmp ebx, ecx
     jb .sv
     xor ebx, ebx
+    cmp byte [mouse_packet_size], 4
+    jne .motion
+    movsx eax, byte [mp + 3]
+    shl eax, 28
+    sar eax, 28
+    add [mouse_wheel_delta], eax
+.motion:
     movzx eax, byte [mp]
     mov [m_btn], al
     and byte [m_btn], 7
@@ -1347,13 +1455,34 @@ btn_colors:                             ; edi = 1: цвета наоборот
 
 ; esi = подпись пункта ebx (0..2) в текущей папке main (0 - нет пункта)
 mlabel:
+    push eax
+    cmp byte [mv_view], 1
+    jne .root
+    mov al, [app_main_ids+ebx]
+    call app_allowed
+    jnc .hidden
+    jmp .label
+.root:
+    cmp byte [mv_view], 0
+    jne .label
+    cmp ebx, 2
+    jne .label
+    mov al, 9
+    call app_allowed
+    jnc .hidden
+.label:
+    pop eax
     movzx esi, byte [mv_view]
     shl esi, 3
     add esi, ebx
     mov esi, [mv_tab + esi * 4]
     ret
+.hidden:
+    xor esi, esi
+    pop eax
+    ret
 
-; Где пункт ebx: ecx - сдвиг вправо в точках, edx - номер ряда. В programs пункты по три в ряд
+; Program cards: three columns in English, two wider columns in Russian.
 mpos:
     mov edx, ebx
     xor ecx, ecx
@@ -1361,11 +1490,59 @@ mpos:
     jne .r
     mov eax, ebx
     xor edx, edx
+    cmp byte [ui_ru], 0
+    jne .russian_columns
     mov ecx, 3
     div ecx
     imul ecx, edx, 160
+    jmp .row_ready
+.russian_columns:
+    mov ecx, 2
+    div ecx
+    imul ecx, edx, 240
+.row_ready:
     mov edx, eax
 .r: ret
+
+; Extra width in the half-scale button geometry. EBX is the item.
+mitem_extra_width:
+    cmp byte [ui_ru], 0
+    je .english
+    push eax
+    push esi
+    call mlabel
+    test esi, esi
+    jz .no_extra
+    call strlen
+    shl ecx, 4
+    add ecx, 48
+    sub ecx, 160
+    jle .no_extra
+    inc ecx
+    shr ecx, 1
+    jmp .localized_done
+.no_extra:
+    xor ecx, ecx
+.localized_done:
+    pop esi
+    pop eax
+    ret
+.english:
+    xor ecx, ecx
+    cmp ebx, 6
+    jne .programs
+    mov ecx, 34                        ; FloCalendar
+    ret
+.programs:
+    test ebx, ebx
+    jne .done
+    cmp byte [mv_view], 0
+    jne .done
+    cmp byte [ui_ru], 0
+    je .done
+    mov ecx, 8
+.done:
+    ret
 
 mi_xs   dd 0
 mi_wx   dd 0
@@ -1376,11 +1553,9 @@ mitem:
     mov [mi_inv], edi
     call mlabel
     mov [mi_l], esi
-    mov dword [mi_wx], 0
-    cmp ebx, 6                          ; FloCalendar: кнопка шире
-    jne .nwx
-    mov dword [mi_wx], 34
-.nwx:call mpos
+    call mitem_extra_width
+    mov [mi_wx], ecx
+    call mpos
     mov [mi_xs], ecx
     imul ebx, edx, 28
     mov [mi_k], ebx
@@ -1451,8 +1626,14 @@ mlayout:
     mov dword [mv_ch], MV_CH
     mov dword [mv_cw], MV_CW
     cmp byte [mv_view], 1               ; в programs по три программы в ряд
-    jne .mc
+    jne .default_width
     mov dword [mv_cw], 504
+    jmp .mc
+.default_width:
+    xor ebx, ebx
+    call mitem_extra_width
+    shl ecx, 1
+    add [mv_cw], ecx
 .mc:    mov eax, [mw]
     sub eax, 4
     mov [mv_vw], eax
@@ -1649,6 +1830,10 @@ sbar:
     sub dword [r_w], 4
     sub dword [r_h], 4
     mov dword [r_c], C_DBLUE
+    cmp byte [editor_palette_active], 0
+    je .track
+    mov dword [r_c], C_BLUE            ; index 2 is green in the editor palette
+.track:
     call fill_rect
     mov ecx, [sb_l]
     call sblen
@@ -1762,6 +1947,21 @@ sbcalc:
 ; Какой ползунок тянут (sb_drag 17 вертикальный, 18 горизонтальный): eax - начало полосы, ebx - мышь,
 ; ecx - длина, esi - видно, edi - всего, ebp - сдвиг, [sb_vp] - адрес сдвига
 sb_params:
+    cmp byte [sb_ctx], 6
+    jne .ordinary
+    mov eax, [fx_list_y]
+    mov ebx, [m_y]
+    mov ecx, [fx_list_h]
+    mov esi, [fx_visible]
+    shl esi, 5
+    mov edi, [fx_count]
+    shl edi, 5
+    mov ebp, [fx_scroll]
+    shl ebp, 5
+    mov [fx_sbo], ebp
+    mov dword [sb_vp], fx_sbo
+    ret
+.ordinary:
     cmp byte [sb_ctx], 5
     jne .nd5
     mov eax, [qy0]                      ; окно Save to / Open: список файлов
@@ -1880,6 +2080,13 @@ sb_params:
     ret
 
 win_show:
+    cmp byte [sb_ctx], 6
+    jne .ordinary
+    mov eax, [fx_sbo]
+    shr eax, 5
+    mov [fx_scroll], eax
+    jmp files_draw
+.ordinary:
     cmp byte [sb_ctx], 5
     jne .nd5
     mov eax, [dl_sbo]
@@ -1920,6 +2127,8 @@ sb_set:
     pushad
     call sb_params
     call sbcalc
+    cmp byte [sb_ctx], 6
+    je .snap
     cmp byte [sb_ctx], 5
     je .snap
     cmp byte [sb_ctx], 2
@@ -1938,7 +2147,7 @@ sb_set:
     je .r
     mov [edi], eax
     call cursor_hide
-    call win_show
+    call scroll_frame_show
     call cursor_show
 .r: popad
     ret
@@ -1998,7 +2207,7 @@ sb_grab:
     xor eax, eax
 .st:mov edi, [sb_vp]
     mov [edi], eax
-    call win_show
+    call scroll_frame_show
     mov byte [sb_drag], 0
 .r: popad
     ret
@@ -2313,12 +2522,28 @@ swap_ctx:
     ret
 
 redraw:
+    call frame_begin
+    call redraw_scene
+    jmp frame_end
+
+redraw_scene:
+    mov dword [ui_rect_count], 0
+    call sync_editor_palette
     cmp byte [d2_egg], 0
     jne egg_draw
     cmp byte [d2_ist], 0
     jne ist_draw
     cmp byte [d2_wl], 0
     jne wl_draw
+    cmp byte [tv_active], 0
+    jne tv_redraw
+    mov al, [d2_files]
+    or al, [d2_text]
+    or al, [d2_paint]
+    or al, [d2_boil]
+    or al, [d2_itge]
+    test al, al
+    jnz .a
     call draw_desktop
  .a: cmp byte [d2_files], 0
     je .b
@@ -2372,8 +2597,10 @@ redraw:
 .f2:
     cmp byte [pw_open], 0
     je .no_power_overlay
+    call power_dialog_backdrop
     call power_dialog_draw
 .no_power_overlay:
+    call ui_controls_paint
     ret
 
 ; Окно "Save changes?": Cancel, Yes, No. sv_who: 1 FloPaint, 2 itge, 3 linked FloPaint, 4 FloText
@@ -2948,11 +3175,9 @@ hit:
     sub eax, ecx
     cmp eax, 16
     jb .in
-    mov ecx, 160
-    cmp ebx, 6                          ; кнопка FloCalendar шире: надпись длиннее
-    jne .nw6
-    mov ecx, 228
-.nw6:cmp eax, ecx
+    call mitem_extra_width
+    lea ecx, [ecx * 2 + 160]
+    cmp eax, ecx
     jae .in
     imul eax, edx, 56
     add eax, 48
@@ -3027,9 +3252,17 @@ hit:
 
 ; Мышь сдвинулась или кнопка поменялась
 mouse_event:
+    cmp byte [d2_ist], 0
+    jne ist_mouse
+    cmp byte [tv_active], 0
+    jne tv_mouse
     pushad
     call hit
     mov [t_id], al
+    push eax
+    call mouse_scroll
+    pop eax
+    jc .r
     cmp byte [pw_open], 0
     jne .power_modal_cursor
     cmp byte [sv_who], 0
@@ -3061,6 +3294,43 @@ mouse_event:
     mov byte [cu_kind], 0
     jmp .nk
 .nmo:
+    cmp byte [fz_hown], 0
+    jne .ordinary_cursor
+    cmp byte [sv_who], 0
+    jne .ordinary_cursor
+    cmp byte [d2_dlg], 0
+    jne .ordinary_cursor
+    cmp byte [d2_err], 0
+    jne .ordinary_cursor
+    cmp byte [d2_itge], 0
+    jne .editor_control_cursor
+    cmp byte [d2_paint], 0
+    je .ordinary_cursor
+.editor_control_cursor:
+    cmp al, 200
+    jb .ordinary_cursor
+    cmp al, 208
+    ja .ordinary_cursor
+    mov byte [cu_kind], 1
+    jmp .nk
+.ordinary_cursor:
+    cmp byte [sb_drag], 17
+    je .scrollbar_drag_hand
+    cmp byte [sb_drag], 18
+    jne .not_scrollbar_drag
+.scrollbar_drag_hand:
+    mov byte [cu_kind], 1
+    jmp .nk
+.not_scrollbar_drag:
+    cmp byte [d2_files], 0
+    je .not_file_field
+    cmp byte [d2_nm], 0
+    jne .not_file_field
+    cmp al, 181
+    jne .not_file_field
+    mov byte [cu_kind], 2
+    jmp .nk
+.not_file_field:
     mov byte [cu_kind], 0               ; стрелка
     test al, al
     jz .nk
@@ -3068,8 +3338,13 @@ mouse_event:
     je .nk
     cmp al, 196                         ; FloFile new name dialog title
     je .move_hover
-    cmp al, 197                         ; FloFile properties dialog title
-    je .move_hover
+    cmp al, 197                         ; Help shares this ID with the properties title.
+    jne .not_help_cursor
+    cmp dword [m_y], 80
+    jae .move_hover
+    mov byte [cu_kind], 1
+    jmp .nk
+.not_help_cursor:
     cmp al, 198                         ; Error title
     je .move_hover
     cmp al, 199                         ; Save changes? title
@@ -3274,6 +3549,19 @@ mouse_event:
     call files_rclick
     jmp .r
 .norb:
+    cmp byte [d2_files], 0
+    je .no_file_selection
+    cmp byte [d2_nm], 0
+    jne .no_file_selection
+    cmp byte [d2_err], 0
+    jne .no_file_selection
+    pushad
+    mov al, [m_btn]
+    and al, 1
+    call files_tools_motion
+    popad
+    jc .r
+.no_file_selection:
     movzx ebx, byte [m_btn]
     and bl, 1
     cmp byte [tr_sel_drag], 0
@@ -3377,43 +3665,11 @@ mouse_event:
     call redraw                      ; released outside: restore white buttons
     jmp .r
 .pw_activate:
-    cmp al, 193                         ; File menu in System window
-    je .pw_file
-    cmp al, 194                         ; File -> Exit
-    je .pw_cancel
-    cmp al, 181                         ; Cancel
-    je .pw_cancel
-    cmp al, 202                         ; X = cancel, never shutdown
-    je .pw_cancel
-    cmp al, 201                         ; minimize confirmation, preserve state
-    jne .pw_not_min
-    mov byte [pw_min], 1
-    call redraw
-    jmp .r
-.pw_not_min:
-    cmp al, 203                         ; restore minimized confirmation
-    jne .pw_not_restore
-    mov byte [pw_min], 0
-    call redraw
-    jmp .r
-.pw_not_restore:
-    cmp al, 180                         ; OK: confirmed shutdown
-    jne .pw_refresh
-    call power_off
-.pw_refresh:
-    call redraw
-    jmp .r
-.pw_file:
-    xor byte [pw_file_menu], 1
-    call redraw
-    jmp .r
-.pw_cancel:
-    mov byte [pw_file_menu], 0
-    mov byte [pw_open], 0
-    mov byte [pw_min], 0
-    call redraw
+    call power_dialog_activate
     jmp .r
 .not_pw_event:
+    call ui_controls_event
+    jc .r
     test bl, bl
     jz .rel
     ; Shared native title buttons: scope each ID to its live window.
@@ -3798,23 +4054,6 @@ mouse_event:
     call mn_prog
     pop eax
     jnz .ntm1
-    ; FloItge palette cells have IDs 171..174. The calendar uses
-    ; 172..179, so its early dispatch used to steal Blue/Gray/White
-    ; clicks from the FloItge palette (hit=AC, press never called).
-    ; FloItge is a fullscreen application and its hit-test takes
-    ; precedence whenever it is open. Keep calendar ID routing for
-    ; all other situations.
-    cmp byte [d2_itge], 0
-    je .cal_hit
-    cmp al, 171
-    jb .cal_hit
-    cmp al, 174
-    ja .cal_hit
-    mov dl, [shift]
-    mov [it_shift], dl
-    call itge_press
-    jmp .r
-.cal_hit:
     cmp al, 159                         ; FloCalendar X (distinct from FloItge palette)
     je .cal_specific
     cmp al, 166                         ; restore minimized FloCalendar
@@ -3857,6 +4096,8 @@ mouse_event:
     cmp al, 139
     je .stp
     cmp al, 141
+    je .stp
+    cmp al, TV_SETTINGS_HIT
     je .stp
     cmp al, 158                         ; Settings: File и Exit
     je .stp
@@ -3989,6 +4230,25 @@ mouse_event:
     call redraw
     jmp .r
 .file_direct_down:
+    cmp al, 181
+    je .file_immediate
+    cmp al, 27
+    je .file_capture
+    cmp al, 60
+    jb .file_new_buttons
+    cmp al, 73
+    jbe .file_capture
+.file_new_buttons:
+    cmp al, 180
+    jb .file_immediate
+    cmp al, 189
+    ja .file_immediate
+.file_capture:
+    mov dl, 5
+    call ui_button_capture
+    call redraw
+    jmp .r
+.file_immediate:
     call files_press
     jmp .r
 .nf2:
@@ -4238,7 +4498,11 @@ mouse_event:
     cmp dl, 5
     jne .ui_not_name
     cmp byte [d2_nm], 0
+    jne .ui_button_activate
+    cmp byte [d2_files], 0
     je .ui_button_cancel
+    cmp byte [fz_hown], 0
+    jne .ui_button_cancel
     jmp .ui_button_activate
 .ui_not_name:
     cmp dl, 7
@@ -4247,6 +4511,12 @@ mouse_event:
     je .ui_button_cancel
     jmp .ui_button_activate
 .ui_not_error:
+    cmp dl, TV_SETTINGS_BUTTON
+    jne .ui_not_settings
+    cmp byte [fz_hown], 2
+    jne .ui_button_cancel
+    jmp .ui_button_activate
+.ui_not_settings:
     cmp dl, 6
     jne .ui_button_cancel
     cmp byte [d2_conf], 0
@@ -4265,6 +4535,8 @@ mouse_event:
     je .ui_dlg_action
     cmp dl, 6
     je .ui_dlg_action
+    cmp dl, TV_SETTINGS_BUTTON
+    je .ui_settings_action
     cmp dl, 4
     je .ui_tasks_action
     cmp dl, 5
@@ -4288,6 +4560,9 @@ mouse_event:
     mov byte [err_file_menu], 0
     mov byte [d2_err], 0
     call redraw
+    jmp .r
+.ui_settings_action:
+    call st_startup_toggle
     jmp .r
 .ui_button_cancel:
     call redraw
@@ -4437,10 +4712,7 @@ mouse_event:
     call power_button_draw
     cmp byte [t_id], 25
     jne .r
-    mov byte [pw_open], 1
-    mov byte [pw_file_menu], 0
-    mov byte [pw_min], 0
-    call redraw                    ; return through mouse_event to restore pushad
+    call power_ask
     jmp .r
 .not_pw_button:
     cmp byte [pressed], 2
@@ -4625,6 +4897,8 @@ anim:
 
 ; курсор мыши (обычно 17 строк; изменение высоты панели: 19 строк исходного PNG)
 CU_H    equ 34
+CU_MASK_BYTES equ 9
+CU_MASK_PITCH equ 4 * CU_MASK_BYTES
 CU_B    equ 5                           ; сколько байт в ширину берёт курсор
 
 cursor_hide:
@@ -4634,7 +4908,10 @@ cursor_hide:
     mov byte [cu_on], 0
 .r: ret
 cursor_show:
-    cmp byte [d2_ist], 0                ; в окне установки мышки нет
+    call render_flush
+    cmp byte [bs_active], 0
+    jne .already
+    cmp byte [tv_active], 0
     jne .already
     cmp byte [cu_on], 0                 ; курсор уже нарисован: второй раз не рисуем, иначе остаётся копия
     jne .already
@@ -4647,11 +4924,14 @@ cursor_show:
     jne .sc
     mov ecx, 2
 .sc:mov [cu_s], ecx
-    imul edx, ecx, 17
-    cmp byte [cu_kind], 11              ; только курсор изменения высоты панели: 19 строк PNG
+    mov edx, 17
+    cmp byte [cu_kind], 11
     jne .height_ready
-    imul edx, ecx, 19
+    mov edx, 19
 .height_ready:
+    lea eax, [edx * 4]
+    mov [cu_layer_size], eax
+    imul edx, ecx
     mov [cu_h], edx
     lea edx, [ecx * 2 + 1]
     mov [cu_b], edx
@@ -4660,6 +4940,8 @@ cursor_show:
     add eax, cu_info
     mov edx, [eax]
     mov [cu_ptr], edx
+    mov edx, [eax + 12]
+    mov [cu_layers], edx
     mov edx, [eax + 4]
     imul edx, ecx
     sar edx, 1
@@ -4798,6 +5080,8 @@ wait_start:
 
 ; Пока идёт долгая работа (курсор - будильник), мышь всё равно двигается: звать из циклов ожидания диска
 cu_pump:
+    cmp byte [bs_active], 0
+    jne bs_pump
     cmp byte [cu_busy], 0
     je .r
     push eax
@@ -4840,9 +5124,8 @@ wait_end:
     popad
 .r: ret
 
-; Нарисовать курсор: маски всех строк считаются заранее в памяти, потом три прохода (середина - цвет 5, чёрное - 0,
-; тень - 8). Режим записи 3: цвет точки берётся из регистра set/reset, а маска - из самого записанного байта,
-; поэтому все плоскости меняются сразу и порт на каждый байт не нужен
+; Expand the masks and draw one pass per color. VGA write mode 3 takes
+; the color from set/reset and the pixels to paint from the written byte.
 cursor_paint:
     pushad
     xor esi, esi
@@ -4851,31 +5134,17 @@ cursor_paint:
     xor edx, edx
     div dword [cu_s]
     mov ebx, [cu_ptr]
-    lea ebx, [ebx + eax * 4]            ; в рисунке подряд по 17 словам (или 19 для панели): k, w, s
-    mov ebp, esi
-    imul ebp, 27
+    lea ebx, [ebx + eax * 4]
+    imul ebp, esi, CU_MASK_PITCH
     add ebp, cu_msk
+    mov ecx, [cu_layers]
+.layer:
     mov eax, [ebx]
     mov [cu_dst], ebp
     call cu_expand
-    mov edx, 68                         ; маски других курсоров: 17 строк по 4 байта
-    cmp byte [cu_kind], 11
-    jne .mask_offset_ready
-    mov edx, 76                         ; точный PNG панели: 19 строк по 4 байта
-.mask_offset_ready:
-    mov eax, [ebx + edx]
-    add ebp, 9
-    mov [cu_dst], ebp
-    call cu_expand
-    mov edx, 136                        ; начало третьей маски обычного курсора
-    cmp byte [cu_kind], 11
-    jne .shadow_offset_ready
-    mov edx, 152                        ; начало третьей маски PNG 16x19
-.shadow_offset_ready:
-    mov eax, [ebx + edx]
-    add ebp, 9
-    mov [cu_dst], ebp
-    call cu_expand
+    add ebp, CU_MASK_BYTES
+    add ebx, [cu_layer_size]
+    loop .layer
     inc esi
     cmp esi, [cu_h]
     jb .pre
@@ -4889,7 +5158,7 @@ cursor_paint:
     out dx, ax
     mov ax, 0xFF08
     out dx, ax
-    mov dword [cp_pl], 0                ; номер прохода 0..2
+    mov dword [cp_pl], 0
 .pass:
     mov ecx, [cp_pl]
     movzx eax, byte [cp_col + ecx]
@@ -4902,13 +5171,10 @@ cursor_paint:
     call cu_row
     jc .next
     mov edi, eax                        ; строка на экране
-    mov eax, esi
-    imul eax, 27
-    add eax, cu_msk
+    imul ebx, esi, CU_MASK_PITCH
     mov ecx, [cp_pl]
-    movzx edx, byte [cp_off + ecx]
-    add eax, edx
-    mov ebx, eax                        ; маска этой строки для этого прохода
+    imul ecx, CU_MASK_BYTES
+    lea ebx, [ebx + ecx + cu_msk]
     xor ecx, ecx
 .b: mov eax, [cu_x]
     shr eax, 3
@@ -4928,13 +5194,13 @@ cursor_paint:
     cmp esi, [cu_h]
     jb .row
     inc dword [cp_pl]
-    cmp dword [cp_pl], 3
+    mov eax, [cp_pl]
+    cmp eax, [cu_layers]
     jb .pass
     popad
     ret
 
-cp_col  db 5, 0, 8                      ; середина, чёрное, тень
-cp_off  db 9, 0, 18                     ; где их маски в cu_msk
+cp_col  db C_BLACK, 5, C_GRAY2, C_BLUE  ; outline, cursor theme, shadow, system blue
 
 ; Строка рисунка eax (16 пикселей по 2 бита) -> растянуть в cu_s раз и сдвинуть на cu_x mod 8 вправо: cu_q[0..8]
 cu_expand:
@@ -4980,7 +5246,7 @@ cu_expand:
     mov edi, [cu_dst]
     mov [edi + ebx], dl
     inc ebx
-    cmp ebx, 9
+    cmp ebx, CU_MASK_BYTES
     jb .s
     pop edi
     pop edx
@@ -4997,11 +5263,11 @@ rb_old  db 0
 kq_r    db 0
 kq_w    db 0
 kq      equ KBSS + 0x700
+kbd_restore_r db 0
 m_btn   db 0
 btn_old db 0
 pressed db 0
 pw_open db 0
-pw_min db 0
 pw_down db 0
 ; Standard button press latch (same semantics as the Shutdown window).
 ui_btn_id db 0
@@ -5011,7 +5277,9 @@ err_file_menu db 0
 title_down db 0                      ; shared native title-button press/release state
 m_dirty db 0
 mp_i    db 0
-mp      db 0, 0, 0
+mp      db 0, 0, 0, 0
+mouse_packet_size db 3
+mouse_wheel_delta dd 0
 cu_x    dd 0
 cu_y    dd 0
 cu_on   db 0
@@ -5021,6 +5289,8 @@ cu_kind_old db 0
 wait_t0 dd 0
 wait_min dd WAIT_MIN
 cu_ptr  dd 0
+cu_layer_size dd 0
+cu_layers dd 0
 cp_vid  dd 0
 cp_pl   dd 0
 cp_fw   dd 0
@@ -5100,7 +5370,7 @@ s_flopsys db "flopsys", 0
 s_ftext  db "FloText", 0
 s_ffile  db "FloFile", 0
 s_games  db "games", 0
-s_gboil db "FloBoil", 0
+s_gboil db "boil", 0
 s_fcalc  db "FloCalc", 0
 s_fpaint db "FloPaint", 0
 s_fclock db "FloClock", 0
@@ -5118,18 +5388,19 @@ mi_tab  db 10, 26, 82, 46, C_BLACK, 1
         db 8, 24, 80, 44, C_BLACK, 1
         db 9, 25, 79, 43, C_WHITE, 0
 ; рисунки курсора: адрес, сдвиг по x, сдвиг по y (стрелка, палец, палочка (пока стрелка), размер)
-cu_info dd cur_arrow_k, 0, 0, 0, 0, 0
-        dd cur_hand_k, 0, 0, 0, 0, 0
-        dd cur_ibeam_k, -8, -16, 0, 0, 0
-        dd cur_size_k, -8, -8, 0, 0, 0
-        dd cur_clock_k, -16, -16, 0, 0, 0
-        dd cur_brush_k, -4, -26, 0, 0, 0
-        dd cur_bucket_k, -16, -28, 0, 0, 0
-        dd cu_dyn, 0, 0, 0, 0, 0               ; квадрат ластика: размер зависит от толщины, строит pa_eraser_cur
-        dd cur_sizeb_k, -8, -8, 0, 0, 0        ; 8: стрелка размера в другую сторону (itge)
-        dd cur_move_k, -8, -8, 0, 0, 0         ; 9: стрелка на 4 стороны, перемещение (itge)
-        dd cur_cross_k, -16, -16, 0, 0, 0      ; 10: крест (FloPaint: линия, квадрат и круг), точка касания в середине
-        dd cur_vresize_k, -8, -8, 0, 0, 0    ; 11: vertical resize for the panel
+; Mask address, hotspot in doubled sprite pixels, number of color layers.
+cu_info dd cur_arrow_k,    0,   0, 3, 0, 0
+        dd cur_hand_k,    -8,   0, 3, 0, 0
+        dd cur_ibeam_k,   -8, -16, 3, 0, 0
+        dd cur_size_k,   -16, -16, 3, 0, 0
+        dd cur_clock_k,  -16, -16, 3, 0, 0
+        dd cur_brush_k,   -4, -26, 4, 0, 0
+        dd cur_bucket_k, -16, -26, 4, 0, 0
+        dd cu_dyn,         0,   0, 3, 0, 0  ; eraser hotspot is set by pa_eraser_cur
+        dd cur_sizeb_k,  -14, -16, 3, 0, 0
+        dd cur_move_k,   -16, -16, 3, 0, 0
+        dd cur_cross_k,  -16, -16, 3, 0, 0
+        dd cur_vresize_k, -8,  -8, 3, 0, 0
 ; клавиши (сканкоды набора 1): обычные и с Shift, 0 - нет буквы
 ext_map db 0x4B, 0x93, 0x4D, 0x94, 0x47, 0x95, 0x4F, 0x96, 0x53, 0x97, 0x49, 0x98, 0x51, 0x99, 0, 0
 sc_norm db 0, 27, "1234567890-=", 8, 9, "qwertyuiop[]", 13, 0, "asdfghjkl;'`", 0, "\zxcvbnm,./", 0, "*", 0, " "
@@ -5137,38 +5408,12 @@ sc_shift db 0, 27, "!@#$%^&*()_+", 8, 9, "QWERTYUIOP{}", 13, 0, 'ASDFGHJKL:"~', 
 ; русская раскладка (ЙЦУКЕН, коды как в кодировке 1251, Ё и ё - 0xBE и 0xBF): обычные и с Shift
 sc_ru db 0, 27, 49, 50, 51, 52, 53, 54, 55, 56, 57, 48, 45, 61, 8, 9, 233, 246, 243, 234, 229, 237, 227, 248, 249, 231, 245, 250, 13, 0, 244, 251, 226, 224, 239, 240, 238, 235, 228, 230, 253, 191, 0, 92, 255, 247, 241, 236, 232, 242, 252, 225, 254, 46, 0, 42, 0, 32
 sc_rus db 0, 27, 33, 34, 35, 59, 37, 58, 63, 42, 40, 41, 95, 43, 8, 9, 201, 214, 211, 202, 197, 205, 195, 216, 217, 199, 213, 218, 13, 0, 212, 219, 194, 192, 207, 208, 206, 203, 196, 198, 221, 190, 0, 124, 223, 215, 209, 204, 200, 210, 220, 193, 222, 44, 0, 42, 0, 32
-cur_arrow_k dd 0xC0000000, 0xF0000000, 0xCC000000, 0xC3000000, 0xC0C00000, 0xC0300000, 0xC00C0000, 0xC0030000, 0xC000C000, 0xC00FF000, 0xC30C0000, 0xCCC30000, 0xF0C30000, 0xC030C000, 0x0030C000, 0x000F0000, 0x00000000
-cur_arrow_w dd 0x00000000, 0x00000000, 0x30000000, 0x3C000000, 0x3F000000, 0x3FC00000, 0x3FF00000, 0x3FFC0000, 0x3FFF0000, 0x3FF00000, 0x3CF00000, 0x303C0000, 0x003C0000, 0x000F0000, 0x000F0000, 0x00000000, 0x00000000
-cur_arrow_s dd 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x0003FC00, 0x03000000, 0x0F00C000, 0x3C000000, 0x30003000, 0x0000F000, 0x0003C000
-cur_hand_k dd 0x00F00000, 0x030C0000, 0x030C0000, 0x030C0000, 0x030FC000, 0x030C3F00, 0xF30C30C0, 0xCF000030, 0xC3000030, 0x30000030, 0x30000030, 0x0C0000C0, 0x0C0000C0, 0x03000300, 0x03FFFF00, 0x00000000, 0x00000000
-cur_hand_w dd 0x00000000, 0x00F00000, 0x00F00000, 0x00F00000, 0x00F00000, 0x00F3C000, 0x00F3CF00, 0x30FFFFC0, 0x3CFFFFC0, 0x0FFFFFC0, 0x0FFFFFC0, 0x03FFFF00, 0x03FFFF00, 0x00FFFC00, 0x00000000, 0x00000000, 0x00000000
-cur_hand_s dd 0x00000000, 0x00000000, 0x00030000, 0x00030000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x0000000C, 0x0000000C, 0x0000000C, 0x0000003C, 0x00000030, 0x000000F0, 0x000000C0, 0x00FFFFC0, 0x00000000
-cur_size_k dd 0x00000000, 0x0FF00000, 0x300C0000, 0x30F00000, 0x33300000, 0x33CC0000, 0x0C330000, 0x000CC000, 0x00033000, 0x0000CC30, 0x000033CC, 0x00000CCC, 0x00000F0C, 0x0000300C, 0x00000FF0, 0x00000000, 0x00000000
-cur_size_w dd 0x00000000, 0x00000000, 0x0FF00000, 0x0F000000, 0x0CC00000, 0x0C300000, 0x000C0000, 0x00030000, 0x0000C000, 0x00003000, 0x00000C30, 0x00000330, 0x000000F0, 0x00000FF0, 0x00000000, 0x00000000, 0x00000000
-cur_size_s dd 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000
-; курсор-будильник: 16 x 17 (чёрный, белый, тень)
-cur_sizeb_k dd 0x00000000, 0x00000FF0, 0x0000300C, 0x00000F0C, 0x00000CCC, 0x000033CC, 0x0000CC30, 0x00033000, 0x000CC000, 0x0C330000, 0x33CC0000, 0x33300000, 0x30F00000, 0x300C0000, 0x0FF00000, 0x00000000, 0x00000000
-cur_sizeb_w dd 0x00000000, 0x00000000, 0x00000FF0, 0x000000F0, 0x00000330, 0x00000C30, 0x00003000, 0x0000C000, 0x00030000, 0x000C0000, 0x0C300000, 0x0CC00000, 0x0F000000, 0x0FF00000, 0x00000000, 0x00000000, 0x00000000
-cur_sizeb_s dd 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000
-cur_cross_k dd 0x00000000, 0x00000000, 0x00008000, 0x00008000, 0x00008000, 0x00008000, 0x00008000, 0x00008000, 0x0AAAAAA8, 0x00008000, 0x00008000, 0x00008000, 0x00008000, 0x00008000, 0x00008000, 0x00000000, 0x00000000
-cur_cross_w dd 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000
-cur_cross_s dd 0x00000000, 0x00000000, 0x00000000, 0x00002000, 0x00002000, 0x00002000, 0x00002000, 0x00002000, 0x00000000, 0x02AA2AAA, 0x00002000, 0x00002000, 0x00002000, 0x00002000, 0x00002000, 0x00002000, 0x00000000
+%include "src/kernel/cursor_art.inc"
+
 cur_vresize_k dd 0x00030000, 0x000CC000, 0x00303000, 0x00C00C00, 0x00FCFC00, 0x000CC000, 0x000CC000, 0x000CC000, 0x000CC000, 0x000CC000, 0x000CC000, 0x000CC000, 0x000CC000, 0x00FCFC00, 0x00C00C00, 0x00303000, 0x000CC000, 0x00030000, 0x00000000
 cur_vresize_w dd 0x00000000, 0x00030000, 0x000FC000, 0x003FF000, 0x00030000, 0x00030000, 0x00030000, 0x00030000, 0x00030000, 0x00030000, 0x00030000, 0x00030000, 0x00030000, 0x00030000, 0x003FF000, 0x000FC000, 0x00030000, 0x00000000, 0x00000000
 cur_vresize_s dd 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000
-cur_move_k dd 0x0003C000, 0x000C3000, 0x00300C00, 0x00F00F00, 0x030C30C0, 0x0F0C30F0, 0x30F00F0C, 0xC0000003, 0xC0000003, 0x30F00F0C, 0x0F0C30F0, 0x030C30C0, 0x00F00F00, 0x00300C00, 0x000C3000, 0x0003C000, 0x00000000
-cur_move_w dd 0x00000000, 0x0003C000, 0x000FF000, 0x000FF000, 0x0003C000, 0x0003C000, 0x0F0FF0F0, 0x3FFFFFFC, 0x3FFFFFFC, 0x0F0FF0F0, 0x0003C000, 0x0003C000, 0x000FF000, 0x000FF000, 0x0003C000, 0x00000000, 0x00000000
-cur_move_s dd 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000
-cur_clock_k dd 0x0FC003F0, 0x30300C0C, 0x30FFFF0C, 0x0FC003F0, 0x030000C0, 0x0C030030, 0x0C030030, 0x3003000C, 0x3003000C, 0x3003F00C, 0x3000000C, 0x0C000030, 0x0C000030, 0x030000C0, 0x00FFFF00, 0x03C003C0, 0x0F0000F0
-cur_clock_w dd 0x00000000, 0x0FC003F0, 0x0F0000F0, 0x003FFC00, 0x00FFFF00, 0x03FCFFC0, 0x03FCFFC0, 0x0FFCFFF0, 0x0FFCFFF0, 0x0FFC0FF0, 0x0FFFFFF0, 0x03FFFFC0, 0x03FFFFC0, 0x00FFFF00, 0x00000000, 0x00000000, 0x00000000
-cur_clock_s dd 0x00000000, 0x00000000, 0x00000003, 0x0000000F, 0x0000003C, 0x00000000, 0x0000000C, 0x00000000, 0x00000003, 0x00000003, 0x00000003, 0x0000000F, 0x0000000C, 0x0000003C, 0x000000F0, 0x003FFC00, 0x00F00000
-cu_dyn  equ KBSS + 0x800
-cur_brush_k dd 0x00000000, 0x000000F0, 0x0000030C, 0x00000C0C, 0x00003030, 0x0000C0C0, 0x00030300, 0x000C0C00, 0x00F03000, 0x03FCC000, 0x0FFF0000, 0x0FFF0000, 0x0FFC0000, 0x0FF00000, 0x00000000, 0x00000000, 0x00000000
-cur_brush_w dd 0x00000000, 0x00000000, 0x000000F0, 0x000003F0, 0x00000FC0, 0x00003F00, 0x0000FC00, 0x0003F000, 0x000FC000, 0x00030000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000
-cur_brush_s dd 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000
-cur_bucket_k dd 0x00000000, 0x00FFFF00, 0x03C003C0, 0x030000C0, 0x3FFFFFFC, 0x3000000C, 0x3000000C, 0x3000000C, 0x3000000C, 0x3000000C, 0x0C000030, 0x0C000030, 0x030000C0, 0x00FFFFC0, 0x00000000, 0x00000000, 0x00000000
-cur_bucket_w dd 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000
-cur_bucket_s dd 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x0FFFFFF0, 0x0FFFFFF0, 0x0FFFFFF0, 0x0FFFFFF0, 0x0FFFFFF0, 0x03FFFFC0, 0x03FFFFC0, 0x00FFFF00, 0x00000000, 0x00000000, 0x00000000, 0x00000000
+
 flop_img:
     db "kkkkkkkkkkkkkkk."
     db "kwwkGGGGGGkwwwk."
@@ -5188,7 +5433,6 @@ flop_img:
 %include "src/filesystems/fs.asm"
 %include "src/filesystems/fs3_catalog.asm"
 %include "src/filesystems/fs3_read.asm"
-%include "src/filesystems/fs3_write.asm"
 %include "src/filesystems/fs3_ops.asm"
 %include "src/filesystems/fs3_stream.asm"
 %include "src/filesystems/fs3_transfer.asm"
@@ -5197,8 +5441,10 @@ flop_img:
 %include "src/desktop/dialog.asm"
 %include "src/desktop/clock.asm"
 %include "src/desktop/terminal.asm"
+%include "src/desktop/tvos.asm"
 %include "src/desktop/winmenu.asm"
 %include "src/desktop/power.asm"
+%include "src/kernel/hibernate.asm"
 %include "src/desktop/help.asm"
 %include "src/kernel/install.asm"
 %include "src/desktop/tasks.asm"
@@ -5309,6 +5555,9 @@ ui_tr:
     pop eax
 .r: ret
 %include "src/desktop/ru_dict.inc"
-cu_msk equ KBSS + 0x900              ; маски курсора (1836 байт), вне образа
+cu_dyn  equ KBSS + 0x800
+cu_msk equ KBSS + 0x900              ; four masks per row, up to 19 * 4 rows
+%include "src/filesystems/fs3_tools.asm"
 %include "src/boot/bootmenu.asm"
 times 256 * 512 - ($ - $$) db 0
+

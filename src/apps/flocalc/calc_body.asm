@@ -5,6 +5,13 @@
 CALC_N  equ 18
 
 calc_open:
+    push eax
+    mov al, 2
+    call app_require
+    pop eax
+    jnc .package_installed
+    ret
+.package_installed:
     cmp byte [d2_calc], 0
     je .new
     mov dl, 7
@@ -52,6 +59,22 @@ calc_box:
     mov [r_y], ebx
     mov [r_w], ecx
     mov [r_h], edx
+    pushad
+    cmp ecx, 80
+    jne .other_button
+    cmp edx, 34
+    je .register
+.other_button:
+    cmp edx, 40
+    jne .plain
+    cmp ecx, 228
+    je .register
+    jmp .plain
+.register:
+    xor edi, edi
+    call ui_button_rect
+.plain:
+    popad
     jmp fill_rect
 
 calc_draw:
@@ -83,8 +106,11 @@ calc_draw:
     mov ecx, 16
     mov edx, 16
     call calc_box
-    mov eax, [calc_w]                   ; заголовок по центру
-    sub eax, 112
+    mov esi, s_flocalc
+    call strlen
+    shl ecx, 4
+    mov eax, [calc_w]
+    sub eax, ecx
     shr eax, 1
     and eax, -8
     add eax, [calc_x0]

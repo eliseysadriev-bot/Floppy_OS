@@ -7,3 +7,12 @@ d2_nm     equ FV + 2
 fl_cnt    equ FV + 3
 fl_scr    equ FV + 4
 fl_sbo    equ FV + 8
+
+fx_count equ FV+12
+fx_scroll equ FV+16
+fx_visible equ FV+20
+fx_mode equ FV+24
+fx_sbo equ FV+28
+fx_list_y equ FV+32
+fx_list_h equ FV+36
+fx_step equ FV+40

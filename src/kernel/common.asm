@@ -28,6 +28,7 @@ wbtn:
     mov [r_y], ebx
     mov [r_w], ecx
     mov [r_h], edx
+    call ui_button_rect
     mov dword [r_c], C_BLACK
     call fill_rect
     mov dword [wb_c], C_WHITE
@@ -134,6 +135,26 @@ mkname_s:
     pop edx
     ret
 
+; ESI = filename. CF is clear for a nonempty name with an .sga suffix.
+is_sga_name:
+    push eax
+    push ecx
+    call strlen
+    cmp ecx, 5
+    jb .invalid
+    mov eax, [esi + ecx - 4]
+    or eax, 0x20202000
+    cmp eax, 0x6167732E
+    jne .invalid
+    clc
+    jmp .done
+.invalid:
+    stc
+.done:
+    pop ecx
+    pop eax
+    ret
+
 mkname_x:
     pushad
     mov edi, fn_buf
@@ -175,11 +196,6 @@ s_m_save         db "Save", 0
 s_m_saveto       db "Save to...", 0
 s_m_open         db "Open...", 0
 
-; курсор-палочка
-cur_ibeam_k dd 0x3FFF0000, 0x00C00000, 0x00C00000, 0x00C00000, 0x00C00000, 0x00C00000, 0x00C00000, 0x00C00000, 0x00C00000, 0x00C00000, 0x00C00000, 0x00C00000, 0x00C00000, 0x00C00000, 0x00C00000, 0x00C00000, 0x3FFF0000
-cur_ibeam_w dd 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000
-cur_ibeam_s dd 0x0000C000, 0x00300000, 0x00300000, 0x00300000, 0x00300000, 0x00300000, 0x00300000, 0x00300000, 0x00300000, 0x00300000, 0x00300000, 0x00300000, 0x00300000, 0x00300000, 0x00300000, 0x00300000, 0x0000C000
-
 ; Буква диска ebx (номер) -> al
 dt_letter:
     imul ebx, DT_ESZ
@@ -211,6 +227,28 @@ pa_eraser_cur:
     xor eax, eax
     cld
     rep stosd
+    ; Paint the right and bottom shadow one pixel beyond the eraser.
+    mov edx, [pe_s]
+    mov ebx, 1
+    cmp edx, 16
+    jae .shadow_bottom
+    mov ecx, edx
+    call pe_mask
+.shadow_right:
+    cmp ebx, edx
+    jae .shadow_bottom
+    mov [cu_dyn + 136 + ebx * 4], eax
+    inc ebx
+    jmp .shadow_right
+.shadow_bottom:
+    mov ebx, edx
+    cmp edx, 16
+    jb .shadow_width
+    dec edx
+.shadow_width:
+    mov ecx, 1
+    call pe_mask
+    mov [cu_dyn + 136 + ebx * 4], eax
     xor ebx, ebx
 .r: cmp ebx, [pe_s]
     jae .d

@@ -1,9 +1,9 @@
 ; Установка Floppy 1.1 на другой диск. Подключается из kernel32.asm
 ; Показывается при запуске, пока Floppy не стоит ни на диске O, ни на диске I (там в секторе 313 лежит FloFile.sys с признаком FSYS).
-; Управление только стрелками и Enter. Шаги: приветствие, выбор диска, "всё сотрётся?", копирование, перезагрузка.
-IST_DIR equ 0x3F0000                    ; копия каталога диска C (8 секторов)
-IST_MAP equ 0x3F2000                    ; старый номер папки -> новый
-IST_DONE equ 0x3F2100                   ; какие записи уже скопированы
+; Управление мышью, стрелками и Enter. Шаги: приветствие, выбор диска, "всё сотрётся?", копирование, перезагрузка.
+IST_DIR equ 0x3F0000                    ; FSM3 catalog snapshot (64 KiB)
+IST_MAP equ 0x3E0000                    ; source directory ID -> destination ID (words)
+IST_DONE equ 0x3E1000                   ; completed source entries
 IST_SYS equ 512                         ; столько секторов в начале диска занимает система
 
 ; При запуске: нужна ли установка
@@ -38,7 +38,6 @@ ist_check:
     mov byte [d2_ist], 1
     mov byte [ist_st], 1
     mov byte [ist_sel], 0
-    call redraw
 .r: popad
     ret
 
@@ -61,34 +60,140 @@ ist_nopt:
     cmp byte [ist_st], 2
     jne .r
     movzx eax, byte [ist_ndk]
-    inc eax                             ; диски и Back
 .r: ret
 
-; Клавиши
+ ; Keyboard and mouse share explicit answer selection and confirmation.
 ist_key:
+    cmp byte [ist_st], 11
+    je ist_tz_key
     pushad
     cmp byte [ist_st], 4
-    je .r
+    je .done
     cmp al, 0x90
-    jne .a
-    cmp byte [ist_sel], 0
-    je .r
-    dec byte [ist_sel]
-    jmp .d
-.a: cmp al, 0x91
-    jne .b
+    je .up
+    cmp al, 0x91
+    je .down
+    cmp al, 13
+    jne .done
+    cmp byte [ist_st], 5
+    je .reboot
+    cmp byte [ist_st], 8
+    jne .answer
+.reboot:
+    call ist_reboot
+.answer:
+    cmp byte [ist_st], 6
+    jne .has_answer
+    call ist_back
+    jmp .draw
+.has_answer:
+    cmp byte [ist_answered], 0
+    jne .confirm
     call ist_nopt
+    test eax, eax
+    jz .done
+    call ist_select_current
+    jmp .draw
+.confirm:
+    call ist_confirm
+    jmp .draw
+.up:
+    call ist_nopt
+    test eax, eax
+    jz .done
+    cmp byte [ist_answered], 0
+    je .select
+    cmp byte [ist_sel], 0
+    je .select
+    dec byte [ist_sel]
+    jmp .select
+.down:
+    call ist_nopt
+    test eax, eax
+    jz .done
+    cmp byte [ist_answered], 0
+    je .select
     movzx ebx, byte [ist_sel]
     inc ebx
     cmp ebx, eax
-    jae .r
+    jae .select
     mov [ist_sel], bl
-    jmp .d
-.b: cmp al, 13
-    jne .r
+.select:
+    call ist_select_current
+.draw:
+    mov byte [ist_press], 0
+    mov byte [ist_hover], 0
+    mov byte [cu_kind], 0
+    call ist_draw
+.done:
+    popad
+    ret
+
+; Remember selections separately from defaults, so Next starts disabled.
+ist_select_current:
+    push eax
+    push ebx
+    movzx eax, byte [ist_st]
+    mov bl, [ist_sel]
+    mov [ist_saved+eax], bl
+    mov byte [ist_chosen+eax], 1
+    mov byte [ist_answered], 1
+    pop ebx
+    pop eax
+    ret
+
+ist_restore_choice:
+    mov byte [ist_tz_open], 0
+    mov byte [ist_tz_drag], 0
+    movzx eax, byte [ist_st]
+    mov bl, [ist_chosen+eax]
+    mov [ist_answered], bl
+    test bl, bl
+    jnz .saved
+    cmp eax, 11
+    jne .done
+    call ist_select_current
+    ret
+.saved:
+    mov bl, [ist_saved+eax]
+    mov [ist_sel], bl
+.done:
+    ret
+
+ist_confirm:
+    cmp byte [ist_answered], 0
+    je .done
+    ; A previous confirmation must never approve a different destination.
+    cmp byte [ist_st], 2
+    jne .enter
+    mov byte [ist_chosen+3], 0
+    mov byte [ist_chosen+7], 0
+.enter:
     call ist_enter
-.d: call ist_draw
-.r: popad
+    call ist_restore_choice
+.done:
+    ret
+
+ist_back_allowed:
+    movzx eax, byte [ist_st]
+    mov al, [ist_previous+eax]
+    test al, al
+    ret
+
+ist_back:
+    call ist_back_allowed
+    jz .done
+    cmp al, 2
+    jne .previous
+    call ist_disks
+    jmp .restore
+.previous:
+    mov [ist_st], al
+.restore:
+    call ist_restore_choice
+    mov byte [ist_press], 0
+    mov byte [ist_hover], 0
+.done:
     ret
 
 ist_enter:
@@ -108,14 +213,29 @@ ist_enter:
     mov byte [ist_st], 11
     mov byte [ist_sel], 15              ; UTC+3, Москва
     ret
-.n10:cmp eax, 11
+.n10:cmp eax, 12
+    je .n12
+    cmp eax, 11
     jne .n11
     sub bl, 12                          ; часовой пояс
     mov [tz_off], bl
+    mov byte [ist_st], 12
+    ret
+.n12:
+    mov [tv_startup], bl
+    mov byte [ist_st], 13
+    mov al, [app_profile]
+    mov [ist_sel], al
+    ret
+.n11:
+    cmp eax, 13
+    jne .not_profile
+    mov [app_profile], bl
+    call app_apply
     mov al, [ist_nx]
     mov [ist_st], al
     ret
-.n11:
+.not_profile:
     cmp eax, 1
     jne .s2
     test ebx, ebx
@@ -172,10 +292,19 @@ ist_setg:
     push eax
     mov al, [ist_tg]
     mov [sys_dsk], al
+    call app_sync_files
+    jc .failed
     call st_save
     pop eax
     mov [sys_dsk], al
     pop eax
+    clc
+    ret
+.failed:
+    pop eax
+    mov [sys_dsk], al
+    pop eax
+    stc
     ret
 
 ist_reboot:
@@ -240,147 +369,145 @@ ist_run:
     jb .sys
     movzx eax, byte [ist_tg]            ; новая файловая система на весь диск
     call fs_setdisk
-    call fs_format
+    call fs3_format
     jc .err
     xor eax, eax                        ; каталог диска C
     call fs_setdisk
     jc .err
-    mov ecx, [fs_dirn]
+    call fs3_catalog_count
+    jc .err
+    mov ecx, FS3_DIRN
     mov eax, [fs_dir]
     mov ebx, IST_DIR
-.dr:call lba_read
+.read_catalog:
+    call lba_read
     jc .err
     inc eax
     add ebx, 512
-    loop .dr
+    loop .read_catalog
     mov edi, IST_MAP
-    mov ecx, 0x200 / 4
+    mov ecx, (IST_DONE + 1024 - IST_MAP) / 4
     xor eax, eax
+    cld
     rep stosd
-    xor ecx, ecx                        ; сколько всего записей
     mov esi, IST_DIR
-    mov edx, [fs_dirn]
-    shl edx, 4
-    mov [ist_ne], edx
-.cn:cmp byte [esi], 2
-    jb .cn2
-    inc ecx
-.cn2:add esi, 32
-    dec edx
-    jnz .cn
-    mov [ist_tot], ecx
+    mov ecx, 1024
+    xor edx, edx
+.count:
+    cmp byte [esi + 24], 1
+    jb .next_count
+    cmp byte [esi + 24], 2
+    ja .next_count
+    call ist_catalog_live
+    jc .next_count
+    call app_catalog_allowed
+    jnc .next_count
+    inc edx
+.next_count:
+    add esi, 64
+    loop .count
+    mov [ist_tot], edx
     mov dword [ist_cnt], 0
-    mov dword [ist_pass], 0
 .pass:
-    mov dword [ist_prog], 0
+    mov byte [ist_prog], 0
     mov dword [ist_i], 0
-.ent:
+.entry:
     mov eax, [ist_i]
-    cmp eax, [ist_ne]
-    jae .pe
-    mov esi, eax
-    shl esi, 5
-    add esi, IST_DIR
-    mov [ist_e], esi
-    cmp byte [esi], 2
-    jb .nx
+    cmp eax, 1024
+    jae .pass_end
     cmp byte [IST_DONE + eax], 0
-    jne .nx
-    movzx ebx, byte [esi + 25]          ; родитель уже есть на новом диске?
-    test ebx, ebx
-    jz .ok
-    cmp byte [IST_MAP + ebx], 0
-    je .nx
-.ok:mov al, [IST_MAP + ebx]
-    mov [ist_np], al
+    jne .next
+    shl eax, 6
+    lea esi, [IST_DIR + eax]
+    cmp byte [esi + 24], 1
+    jb .next
+    cmp byte [esi + 24], 2
+    ja .next
+    call ist_catalog_live
+    jc .skip_package_file
+    call app_catalog_allowed
+    jnc .skip_package_file
+    movzx eax, word [esi + 26]
+    movzx edx, word [IST_MAP + eax * 2]
+    test eax, eax
+    jz .parent
+    test edx, edx
+    jz .next
+.parent:
     mov [ist_name], esi
-    cmp byte [esi + 15], 1
-    je .dir
-    xor eax, eax                        ; файл: прочитать с C
-    call fs_setdisk
-    jc .err
-    mov esi, [ist_e]
-    mov al, [esi + 25]
-    mov [fs_par], al
-    call file_read
-    jc .skip
-    mov [ist_sz], eax
-    movzx eax, byte [ist_tg]            ; и записать на новый диск
-    call fs_setdisk
-    jc .err
-    mov al, [ist_np]
-    mov [fs_par], al
-    mov esi, [ist_e]
-    mov ecx, [ist_sz]
-    call file_write
+    mov [ist_np], edx
+    cmp byte [esi + 24], 2
+    je .directory
+    mov bh, [ist_tg]
+    xor bl, bl
+    mov ch, 1
+    call fs3_paste_from
     jc .full
-    jmp .meta
-.dir:
-    movzx eax, byte [ist_tg]
+    jmp .metadata
+.directory:
+    mov al, [ist_tg]
     call fs_setdisk
     jc .err
-    mov al, [ist_np]
-    mov [fs_par], al
-    mov esi, [ist_e]
-    call dir_mkdir
+    mov edx, [ist_np]
+    mov [fs3_folder_id], edx
+    call fs3_mkdir_root
     jc .full
-    mov esi, [ist_e]
-    call dir_find
+.metadata:
+    mov esi, [ist_name]
+    mov edx, [ist_np]
+    mov [fs3_folder_id], edx
+    call fs3o_find
     jc .err
-    call dir_last_id
     mov ebx, [ist_i]
-    inc ebx
-    mov [IST_MAP + ebx], al
-.meta:                                  ; признаки и даты как на диске C
-    mov esi, [ist_e]
-    call dir_find
-    jc .skip
-    mov ebx, [ist_e]
-    mov al, [ebx + 24]
-    mov [edi + 24], al
-    mov eax, [ebx + 26]
-    mov [edi + 26], eax
-    mov ax, [ebx + 30]
-    mov [edi + 30], ax
-    call dir_write
-.skip:
+    lea ecx, [eax + 1]
+    cmp byte [edi + 24], 2
+    jne .dates
+    mov [IST_MAP + ebx * 2 + 2], cx
+.dates:
+    mov ecx, [esi + 28]
+    mov [edi + 28], ecx
+    mov ecx, [esi + 32]
+    mov [edi + 32], ecx
+    call fs3o_commit
+    jc .err
     mov eax, [ist_i]
     mov byte [IST_DONE + eax], 1
+    mov byte [ist_prog], 1
     inc dword [ist_cnt]
-    mov dword [ist_prog], 1
     mov eax, [ist_cnt]
     imul eax, 70
     xor edx, edx
-    mov ecx, [ist_tot]
-    test ecx, ecx
-    jz .nx
-    div ecx
+    div dword [ist_tot]
     add eax, 30
     mov [ist_pct], eax
     call ist_bar
-.nx:inc dword [ist_i]
-    jmp .ent
-.pe:mov eax, [ist_cnt]
+.skip_package_file:
+    mov eax, [ist_i]
+    mov byte [IST_DONE + eax], 1
+.next:
+    inc dword [ist_i]
+    jmp .entry
+.pass_end:
+    mov eax, [ist_cnt]
     cmp eax, [ist_tot]
-    jae .done
-    cmp dword [ist_prog], 0
-    je .done                            ; остались записи без родителя - их пропускаем
-    inc dword [ist_pass]
-    cmp dword [ist_pass], 16
-    jb .pass
+    je .done
+    cmp byte [ist_prog], 0
+    jne .pass
+    jmp .err
 .done:
     call ist_setg
+    jc .err
     call ata_flush
-    mov byte [fs_par], 0
+    mov dword [fs3_folder_id], 0
     mov byte [ist_st], 5
     mov byte [ist_sel], 0
     ret
 .full:
-    mov byte [fs_par], 0
+    mov dword [fs3_folder_id], 0
     mov esi, s_ist_full
     jmp ist_fail
 .err:
-    mov byte [fs_par], 0
+    mov dword [fs3_folder_id], 0
     mov esi, s_ist_dsk
     jmp ist_fail
 
@@ -413,7 +540,7 @@ ist_runc:
     jb .ch
     movzx eax, byte [ist_ci]
     call fs_setdisk
-    call fs_format
+    call fs3_format
     jc .err
 .nd:movzx eax, byte [ist_ci]
     imul eax, 50
@@ -425,6 +552,7 @@ ist_runc:
     mov dword [ist_pct], 100
     call ist_bar
     call ist_setg
+    jc .err
     mov dword [DATA_BUF], 'CMAN'        ; пометка на диске C, чтобы окно установки не появлялось снова
     mov eax, 480
     mov dl, 0
@@ -435,7 +563,7 @@ ist_runc:
     mov byte [ist_sel], 0
     ret
 .err:
-    mov byte [fs_par], 0
+    mov dword [fs3_folder_id], 0
     mov esi, s_ist_dsk
     jmp ist_fail
 
@@ -448,13 +576,251 @@ ist_txt:
 
 ; Весь экран установки
 ist_draw:
+    call frame_begin
+    call ist_draw_scene
+    jmp frame_end
+
+ist_draw_scene:
     pushad
-    xor eax, eax
-    mov [cw_x], eax
-    mov [cw_y], eax
+    mov dword [ui_rect_count], 0
+    mov dword [cw_x], 0
+    mov dword [cw_y], 0
+    call ist_layout
+    cmp byte [ist_st], 13
+    jne .normal
+    call ist_profile_draw
+    popad
+    ret
+.normal:
     RECT 0, 0, 800, 600, 3
     xor ebx, ebx
-.s: mov eax, ebx
+.stripe:
+    lea eax, [ebx*4]
+    mov [r_x], eax
+    mov dword [r_y], 0
+    mov dword [r_w], 2
+    mov dword [r_h], 600
+    mov dword [r_c], 4
+    call fill_rect
+    inc ebx
+    cmp ebx, 200
+    jb .stripe
+    mov eax, [ist_x]
+    add eax, 8
+    mov ebx, [ist_y]
+    add ebx, 8
+    mov ecx, [ist_w]
+    mov edx, [ist_h]
+    mov dword [r_c], C_BLACK
+    call power_box
+    mov eax, [ist_x]
+    mov ebx, [ist_y]
+    call power_box
+    add eax, 2
+    add ebx, 2
+    sub ecx, 4
+    sub edx, 4
+    mov dword [r_c], C_WHITE
+    call power_box
+    mov ebx, [ist_y]
+    add ebx, 40
+    mov edx, 2
+    mov dword [r_c], C_BLACK
+    call power_box
+    mov esi, s_ist_t
+    call strlen
+    shl ecx, 3
+    mov eax, 400
+    sub eax, ecx
+    mov ebx, [ist_y]
+    add ebx, 6
+    mov ecx, C_BLACK
+    call ist_txt
+    xor edi, edi
+.lines:
+    call ist_line_name
+    test esi, esi
+    jz .line_next
+    mov eax, [ist_x]
+    add eax, 24
+    imul ebx, edi, 34
+    add ebx, [ist_body_y]
+    mov ecx, C_BLACK
+    call ist_txt
+.line_next:
+    inc edi
+    cmp edi, 3
+    jb .lines
+    cmp byte [ist_st], 4
+    jne .choices
+    call ist_bar_draw
+    jmp .done
+.choices:
+    cmp byte [ist_st], 11
+    jne .radios
+    call ist_combo_draw
+    jmp .footer
+.radios:
+    call ist_nopt
+    mov [ist_no], eax
+    xor edi, edi
+.row:
+    cmp edi, [ist_no]
+    jae .footer
+    imul ebx, edi, 40
+    add ebx, [ist_option_y]
+    call ist_radio_draw
+    push ebx
+    call ist_optname
+    pop ebx
+    add ebx, 2
+    mov eax, [ist_choice_x]
+    add eax, 32
+    mov ecx, C_BLACK
+    call ist_txt
+    inc edi
+    jmp .row
+.footer:
+    call ist_navigation_draw
+    cmp byte [ist_tz_open], 0
+    je .done
+    call ist_tz_list_draw
+.done:
+    popad
+    ret
+
+; Resolve the existing step text; no new installation messages.
+ist_line_name:
+    movzx eax, byte [ist_st]
+    imul eax, 12
+    lea esi, [ist_lines+eax]
+    mov esi, [esi+edi*4]
+    cmp esi, 1
+    jne .error
+    mov esi, [ist_name]
+.error:
+    cmp esi, 2
+    jne .disk
+    mov esi, [ist_err]
+.disk:
+    cmp esi, 3
+    jne .done
+    movzx eax, byte [ist_tg]
+    mov al, [dt_letters+eax]
+    mov [s_ist_dl+5], al
+    mov esi, s_ist_dl
+.done:
+    ret
+
+ist_layout:
+    pushad
+    call ist_choice_layout
+    cmp byte [ist_st], 13
+    je .profile
+    mov dword [ist_nav_w], 160
+    mov dword [ist_lines_count], 0
+    mov ebp, [ist_choice_w]
+    add ebp, 48
+    cmp ebp, 384
+    jae .measure
+    mov ebp, 384
+.measure:
+    xor edi, edi
+.line:
+    call ist_line_name
+    test esi, esi
+    jz .next
+    inc dword [ist_lines_count]
+    call strlen
+    shl ecx, 4
+    add ecx, 48
+    cmp ecx, ebp
+    jbe .next
+    mov ebp, ecx
+.next:
+    inc edi
+    cmp edi, 3
+    jb .line
+    add ebp, 7
+    and ebp, -8
+    cmp ebp, 640
+    jbe .width
+    mov ebp, 640
+.width:
+    mov [ist_w], ebp
+    mov eax, 800
+    sub eax, ebp
+    shr eax, 1
+    mov [ist_x], eax
+    call ist_nopt
+    cmp byte [ist_st], 11
+    jne .count
+    mov eax, 1
+.count:
+    imul eax, 40
+    mov ebx, 142
+    test eax, eax
+    jnz .height
+    mov ebx, 130
+.height:
+    mov ecx, [ist_lines_count]
+    imul ecx, 34
+    add eax, ecx
+    add eax, ebx
+    cmp byte [ist_st], 4
+    jne .round
+    mov eax, 252
+    mov dword [ist_w], 640
+    mov dword [ist_x], 80
+.round:
+    add eax, 7
+    and eax, -8
+    mov [ist_h], eax
+    mov ebx, 600
+    sub ebx, eax
+    shr ebx, 1
+    mov [ist_y], ebx
+    add ebx, 58
+    mov [ist_body_y], ebx
+    add ebx, ecx
+    add ebx, 16
+    mov [ist_option_y], ebx
+    mov eax, [ist_y]
+    add eax, [ist_h]
+    sub eax, 52
+    mov [ist_nav_y], eax
+    mov eax, [ist_x]
+    add eax, 24
+    mov [ist_back_x], eax
+    add eax, [ist_w]
+    sub eax, 208
+    mov [ist_next_x], eax
+    jmp .done
+.profile:
+    mov dword [ist_nav_w], 160
+    mov dword [ist_x], 80
+    mov dword [ist_y], 64
+    mov dword [ist_w], 640
+    mov dword [ist_h], 496
+    mov dword [ist_option_y], 168
+    mov dword [ist_nav_y], 512
+    mov dword [ist_back_x], 104
+    mov dword [ist_next_x], 536
+.done:
+    mov eax, 400-160
+    mov [ist_combo_x], eax
+    mov eax, [ist_option_y]
+    add eax, 38
+    mov [ist_drop_y], eax
+    popad
+    ret
+
+; The profile preview uses the standard font and one independent right column.
+ist_profile_draw:
+    RECT 0, 0, 800, 600, 3
+    xor ebx, ebx
+.background:
+    mov eax, ebx
     shl eax, 2
     mov [r_x], eax
     mov dword [r_y], 0
@@ -464,265 +830,68 @@ ist_draw:
     call fill_rect
     inc ebx
     cmp ebx, 200
-    jb .s
-    RECT 88, 128, 640, 360, C_BLACK
-    RECT 80, 120, 640, 360, C_BLACK
-    RECT 82, 122, 636, 356, C_WHITE
-    RECT 82, 160, 636, 2, C_BLACK
+    jb .background
+    RECT 88, 72, 640, 496, C_BLACK
+    RECT 80, 64, 640, 496, C_BLACK
+    RECT 82, 66, 636, 492, C_WHITE
+    RECT 82, 104, 636, 2, C_BLACK
     mov esi, s_ist_t
-    mov eax, 400 - 16 * 16 / 2
-    mov ebx, 126
+    call strlen
+    shl ecx, 3
+    mov eax, 400
+    sub eax, ecx
+    mov ebx, 70
     mov ecx, C_BLACK
     call ist_txt
-    call ist_pic                        ; картинка этого шага справа от текста
-    movzx eax, byte [ist_st]            ; три строки текста этого шага
-    imul eax, 12
-    lea ebp, [ist_lines + eax]
-    xor edi, edi
-.tl:mov esi, [ebp + edi * 4]
-    test esi, esi
-    jz .tn
-    cmp esi, 1
-    jne .tp
-    mov esi, [ist_name]                 ; 1 - имя того, что сейчас копируется
-.tp:cmp esi, 2
-    jne .tq
-    mov esi, [ist_err]                  ; 2 - текст ошибки
-.tq:cmp esi, 3
-    jne .tr
-    movzx eax, byte [ist_tg]            ; 3 - "Disk O"
-    mov al, [dt_letters + eax]
-    mov [s_ist_dl + 5], al
-    mov esi, s_ist_dl
-.tr:mov eax, 104
-    mov ebx, edi
-    imul ebx, 34
-    add ebx, 180
+    mov esi, s_ist_package
+    mov eax, 104
+    mov ebx, 124
     mov ecx, C_BLACK
     call ist_txt
-.tn:inc edi
-    cmp edi, 3
-    jb .tl
-    cmp byte [ist_st], 4
-    jne .opt
-    call ist_bar
-    jmp .h
-.opt:
-    call ist_nopt                       ; пункты: выбранный - чёрная полоса
-    mov [ist_no], eax
+    mov esi, s_ist_programs
+    mov eax, 352
+    call ist_txt
+    RECT 336, 122, 2, 386, C_BLACK
+    call ist_choice_layout
     xor edi, edi
-    cmp byte [ist_st], 11               ; часовые пояса: окно из пяти строк вокруг выбранного
-    jne .ol
-    movzx edi, byte [ist_sel]
-    sub edi, 2
-    jns .f1
-    xor edi, edi
-.f1:cmp edi, 22
-    jbe .f2
-    mov edi, 22
-.f2:mov [ist_first], edi
-    lea eax, [edi + 5]
-    mov [ist_no], eax
-.ol:cmp edi, [ist_no]
-    jae .h
+.profiles:
     mov ebx, edi
     imul ebx, 40
-    add ebx, 300
-    cmp byte [ist_st], 11
-    jne .o2
-    mov eax, [ist_first]
-    imul eax, 40
-    sub ebx, eax
-    jmp .s70
-.o2:cmp byte [ist_st], 2                ; в списке дисков четыре пункта: выше, чтобы не налезали на подсказку
-    jne .ob
-.s70:sub ebx, 70
-.ob:mov ecx, C_BLACK
-    movzx eax, byte [ist_sel]
-    cmp eax, edi
-    jne .ot
-    mov [r_y], ebx
-    mov dword [r_x], 96
-    mov dword [r_w], 608
-    mov dword [r_h], 36
-    mov dword [r_c], C_BLACK
-    call fill_rect
-    mov ecx, C_WHITE
-.ot:add ebx, 2
-    push ecx
-    push ebx
-    call ist_optname
-    pop ebx
-    pop ecx
-    mov eax, 112
+    add ebx, 168
+    call ist_radio_draw
+    mov ecx, C_BLACK
+.label:
+    mov esi, [app_profile_names+edi*4]
+    mov eax, [ist_choice_x]
+    add eax, 32
+    add ebx, 2
     call ist_txt
     inc edi
-    jmp .ol
-.h: mov esi, s_ist_h
-    mov eax, 104
-    mov ebx, 440
+    cmp edi, 4
+    jb .profiles
+    movzx eax, byte [ist_sel]
+    mov ebp, [app_masks+eax*4]
+    xor edi, edi
+    xor edx, edx
+.programs:
+    bt ebp, edi
+    jnc .next
+    mov esi, [app_labels+edi*4]
+    mov ebx, edx
+    shl ebx, 5
+    add ebx, 168
+    mov eax, 352
     mov ecx, C_BLACK
     call ist_txt
-    popad
+    inc edx
+.next:
+    inc edi
+    cmp edi, 10
+    jb .programs
+    call ist_navigation_draw
     ret
-
-
-; Картинка шага 16x16, каждая точка 3x3, справа: правый край на одной линии с пунктами (704), верх под полосой заголовка
-ist_pic:
-    pushad
-    movzx eax, byte [ist_st]
-    mov esi, [ist_pics + eax * 4]
-    test esi, esi
-    jz .r
-    xor ebp, ebp                        ; строка
-.row:
-    xor ebx, ebx                        ; колонка
-.col:
-    movzx edx, byte [esi]
-    inc esi
-    cmp dl, '.'
-    je .n
-    mov ecx, C_BLACK
-    cmp dl, 'B'
-    jne .nb
-    mov ecx, C_BLUE
-.nb:cmp dl, 'W'
-    jne .nw
-    mov ecx, C_WHITE
-.nw:cmp dl, 'G'
-    jne .ng
-    mov ecx, C_GRAY
-.ng:cmp dl, 'g'                          ; светло-серый
-    jne .ng2
-    mov ecx, 7
-.ng2:cmp dl, 'd'                         ; тёмно-серый
-    jne .ng3
-    mov ecx, 8
-.ng3:mov [r_c], ecx
-    mov eax, ebx
-    imul eax, 3
-    add eax, 656
-    mov [r_x], eax
-    mov eax, ebp
-    imul eax, 3
-    add eax, 170
-    mov [r_y], eax
-    mov dword [r_w], 3
-    mov dword [r_h], 3
-    call fill_rect
-.n: inc ebx
-    cmp ebx, 16
-    jb .col
-    inc ebp
-    cmp ebp, 16
-    jb .row
-.r: popad
-    ret
-
-; Какая картинка на каком шаге (0 - нет): привет, диски, сотрётся?, копирование, готово, ошибка, диск C главный?, диск C готово
-ist_pics    dd 0, pic_floppy, pic_hdd, pic_qm, pic_arrows, pic_check, pic_nofloppy, pic_qm, pic_check, pic_qm, pic_qm, pic_qm
-pic_floppy:
-    db "KKKKKKKKKKKKKKKK"
-    db "KBBBBKKKKGGKBBBK"
-    db "KBBBBKKKKGGKBBBK"
-    db "KBBBBKKKKGGKBBBK"
-    db "KBBBBKKKKGGKBBBK"
-    db "KBBBBBBBBBBBBBBK"
-    db "KBBBBBBBBBBBBBBK"
-    db "KBBBBBBBBBBBBBBK"
-    db "KBBBBBBBBBBBBBBK"
-    db "KBBBBBBBBBBBBBBK"
-    db "KBBBGGGGGGGGGBBK"
-    db "KBBBWWWWWWWWWBBK"
-    db "KBBBWWWWWWWWWBBK"
-    db "KBBBWWWWWWWWWBBK"
-    db "KBBBWWWWWWWWWBBK"
-    db "KKKKKKKKKKKKKKKK"
-pic_hdd:
-    db "..KKKKKKKKKKKK.."
-    db "..KdddKKKKdddK.."
-    db "..KddKggggKddK.."
-    db "..KdKggddggKdK.."
-    db "..KdKgddddgKdK.."
-    db "..KdKgddddgKdK.."
-    db "..KdKggddggKdK.."
-    db "..KdKdggggKddK.."
-    db "..KdgKKKKKdddK.."
-    db "..KgdddddddddK.."
-    db "..KddddddddddK.."
-    db "..KdddddKKKddK.."
-    db "..KddddKgggKdK.."
-    db "..KdddddKKKddK.."
-    db "..KddddddddddK.."
-    db "..KKKKKKKKKKKK.."
-pic_qm:
-    db "................"
-    db ".....KKKKKK....."
-    db "....KKKKKKKK...."
-    db "...KKK....KKK..."
-    db "...KK......KK..."
-    db "...........KK..."
-    db "..........KKK..."
-    db ".........KKK...."
-    db "........KKK....."
-    db ".......KKK......"
-    db ".......KK......."
-    db ".......KK......."
-    db "................"
-    db ".......KK......."
-    db ".......KK......."
-    db "................"
-pic_arrows:
-    db "................"
-    db "................"
-    db ".....KKKKKK....."
-    db "....KKKKKKKK...."
-    db "...KKK....KKK..."
-    db "..KKK......K...."
-    db "...K......KKKKKK"
-    db "..KKK.....KKKKK."
-    db ".KKKKK.....KKK.."
-    db "KKKKKK......K..."
-    db "....K......KKK.."
-    db "...KKK....KKK..."
-    db "....KKKKKKKK...."
-    db ".....KKKKKK....."
-    db "................"
-    db "................"
-pic_check:
-    db "................"
-    db "..............KK"
-    db ".............KKK"
-    db "............KKK."
-    db "...........KKK.."
-    db "..KK......KKK..."
-    db "..KKK....KKK...."
-    db "...KKK..KKK....."
-    db "....KKKKKK......"
-    db ".....KKKK......."
-    db "......KK........"
-    db "................"
-    db "................"
-    db "................"
-    db "................"
-    db "................"
-pic_nofloppy:
-    db "KKKKKKKKKKKKKWWK"
-    db "KBBBBKKKKGGKWWKK"
-    db "KBBBBKKKKGGWWKKW"
-    db "KBBBBKKKKGWWKKWW"
-    db "KBBBBKKKKWWKKWWK"
-    db "KBBBBBBBWWKKWWBK"
-    db "KBBBBBBWWKKWWBBK"
-    db "KBBBBBWWKKWWBBBK"
-    db "KBBBBWWKKWWBBBBK"
-    db "KBBBWWKKWWBBBBBK"
-    db "KBBWWKKWWGGGGBBK"
-    db "KBWWKKWWWWWWWBBK"
-    db "KWWKKWWWWWWWWBBK"
-    db "WWKKWWWWWWWWWBBK"
-    db "WKKWWWWWWWWWWBBK"
-    db "KKWWKKKKKKKKKKKK"
+s_ist_package db "Program set",0
+s_ist_programs db "Programs",0
 
 ; Надпись пункта edi -> esi
 ist_optname:
@@ -809,37 +978,72 @@ ist_optname:
 
 ; Полоска копирования (ist_pct %)
 ist_bar:
+    call frame_begin
+    call ist_bar_draw
+    jmp frame_end
+
+ist_bar_draw:
     pushad
-    RECT 104, 300, 592, 36, C_BLACK
-    RECT 106, 302, 588, 32, C_WHITE
+    mov eax, [ist_x]
+    add eax, 24
+    mov [r_x], eax
+    mov ebx, [ist_body_y]
+    add ebx, 84
+    mov [r_y], ebx
+    mov ecx, [ist_w]
+    sub ecx, 48
+    mov [r_w], ecx
+    mov dword [r_h], 36
+    mov dword [r_c], C_BLACK
+    call fill_rect
+    add dword [r_x], 2
+    add dword [r_y], 2
+    sub dword [r_w], 4
+    mov dword [r_h], 32
+    mov dword [r_c], C_WHITE
+    call fill_rect
     mov eax, [ist_pct]
     cmp eax, 100
-    jbe .a
+    jbe .pct
     mov eax, 100
-.a: imul eax, 584
+.pct:
+    mov ecx, [ist_w]
+    sub ecx, 56
+    imul eax, ecx
     xor edx, edx
     mov ecx, 100
     div ecx
     mov [r_w], eax
-    mov dword [r_x], 108
-    mov dword [r_y], 304
+    add dword [r_x], 2
+    add dword [r_y], 2
     mov dword [r_h], 28
     mov dword [r_c], C_BLACK
     call fill_rect
-    RECT 104, 214, 592, 32, C_WHITE     ; имя файла
+    mov eax, [ist_x]
+    add eax, 24
+    mov ebx, [ist_body_y]
+    add ebx, 40
+    mov ecx, [ist_w]
+    sub ecx, 48
+    mov edx, 32
+    mov dword [r_c], C_WHITE
+    call power_box
     mov esi, [ist_name]
-    mov eax, 104
-    mov ebx, 214
     mov ecx, C_BLACK
     call ist_txt
-    RECT 360, 350, 96, 32, C_WHITE      ; проценты
+    mov eax, 352
+    mov ebx, [ist_body_y]
+    add ebx, 128
+    mov ecx, 112
+    mov edx, 32
+    mov dword [r_c], C_WHITE
+    call power_box
     mov edi, ist_ob
     mov eax, [ist_pct]
     call u32str
     mov word [edi], '%'
     mov esi, ist_ob
     mov eax, 376
-    mov ebx, 350
     mov ecx, C_BLACK
     call ist_txt
     popad
@@ -851,7 +1055,7 @@ ist_sel     db 0
 ist_tg      db 0
 ist_ndk     db 0
 ist_dk      db 0, 0, 0
-ist_ntab    db 0, 2, 0, 2, 0, 1, 1, 2, 1, 2, 2, 27
+ist_ntab    db 0, 2, 0, 2, 0, 0, 0, 2, 0, 2, 2, 27, 2, 4
 ist_ci      db 0
 ist_no      dd 0
 ist_first   dd 0
@@ -861,13 +1065,9 @@ ist_name    dd 0
 ist_err     dd 0
 ist_tot     dd 0
 ist_cnt     dd 0
-ist_pass    dd 0
 ist_prog    dd 0
 ist_i       dd 0
-ist_ne      dd 0
-ist_e       dd 0
-ist_sz      dd 0
-ist_np      db 0
+ist_np      dd 0
 ist_ob      times 24 db 0
 ; три строки текста на каждый шаг (0 - нет строки, 1 - имя файла, 2 - ошибка, 3 - "Disk O")
 ist_lines   dd 0, 0, 0
@@ -882,6 +1082,7 @@ ist_lines   dd 0, 0, 0
             dd s_ist_k1, 0, 0
             dd s_ist_l1, 0, 0
             dd s_ist_z1, 0, 0
+            dd s_tv_startup, 0, 0
 ist_opts    dd 0, 0
             dd s_ist_yes, s_ist_no
             dd 0, 0
@@ -894,6 +1095,7 @@ ist_opts    dd 0, 0
             dd s_ist_ken, s_ist_kru
             dd s_lang_en, s_lang_ru
             dd 0, 0
+            dd s_tv_desktop, s_tv_name
 s_ist_t     db "Floppy 1.1 Setup", 0
 s_ist_w1    db "Welcome to the Floppy 1.1 setup.", 0
 s_ist_w2    db "It puts Floppy 1.1 and all your", 0
@@ -925,7 +1127,6 @@ s_ist_c5    db "Disk C is the main disk now.", 0
 s_ist_c6    db "Disks O and I are empty.", 0
 s_ist_cy    db "Yes - erase O and I", 0
 s_ist_clr   db "clearing disks", 0
-s_ist_h     db "Arrows - choose, Enter - OK", 0
 s_ist_k1    db "Choose the keyboard layout:", 0
 s_ist_l1    db "Choose the language:", 0
 s_ist_z1    db "Choose the time zone:", 0
@@ -944,3 +1145,767 @@ boot_main:
 .h: sub al, 0x80
     mov [sys_dsk], al
 .r: ret
+
+ ; Center each answer group by its widest translated label.
+; All time zones share one width, so scrolling never shifts rows sideways.
+ist_choice_layout:
+    pushad
+    call ist_nopt
+    mov [ist_choice_count], eax
+    xor edi, edi
+    xor ebp, ebp
+.measure:
+    cmp edi, [ist_choice_count]
+    jae .width
+    cmp byte [ist_st], 13
+    jne .normal
+    mov esi, [app_profile_names+edi*4]
+    jmp .label
+.normal:
+    call ist_optname
+.label:
+    call strlen
+    cmp ecx, ebp
+    jbe .next
+    mov ebp, ecx
+.next:
+    inc edi
+    jmp .measure
+.width:
+    shl ebp, 4
+    add ebp, 32
+    mov eax, 400
+    cmp byte [ist_st], 13
+    jne .center
+    mov eax, 208
+.center:
+    mov [ist_choice_w], ebp
+    shr ebp, 1
+    sub eax, ebp
+    mov [ist_choice_x], eax
+    popad
+    ret
+ist_choice_x dd 104
+ist_choice_w dd 592
+ist_choice_count dd 0
+
+; Radio marks match the desktop power dialog (22/18/10 pixels).
+ist_radio_draw:
+    pushad
+    mov dword [cw_x], 0
+    mov dword [cw_y], 0
+    mov dword [r_c], C_BLACK
+    mov eax, [ist_choice_x]
+    add ebx, 7
+    mov ecx, 22
+    mov edx, 22
+    call power_box
+    mov eax, [ist_choice_x]
+    add eax, 2
+    add ebx, 2
+    mov ecx, 18
+    mov edx, 18
+    mov dword [r_c], C_WHITE
+    call power_box
+    lea eax, [edi+1]
+    cmp al, [ist_press]
+    jne .selected
+    cmp al, [ist_hover]
+    je .mark
+.selected:
+    cmp byte [ist_answered], 0
+    je .done
+    movzx eax, byte [ist_sel]
+    cmp eax, edi
+    jne .done
+.mark:
+    mov eax, [ist_choice_x]
+    add eax, 6
+    add ebx, 4
+    mov ecx, 10
+    mov edx, 10
+    mov dword [r_c], C_BLACK
+    call power_box
+.done:
+    popad
+    ret
+
+ist_navigation_y:
+    mov ebx, [ist_nav_y]
+    ret
+
+ist_navigation_draw:
+    pushad
+    cmp byte [ist_st], 4
+    je .done
+    mov dword [cw_x], 0
+    mov dword [cw_y], 0
+    call ist_navigation_y
+    mov byte [ist_single], 0
+    cmp byte [ist_st], 5
+    je .reboot
+    cmp byte [ist_st], 8
+    je .reboot
+    cmp byte [ist_st], 6
+    je .error
+    mov esi, s_ist_back
+    call ist_back_allowed
+    setnz dl
+    mov eax, [ist_back_x]
+    mov cl, 129
+    call ist_navigation_button
+    mov eax, [ist_next_x]
+    mov esi, ist_next_en
+    cmp byte [ui_ru], 0
+    je .next_label
+    mov esi, ist_next_ru
+.next_label:
+    mov dl, [ist_answered]
+    mov cl, 128
+    call ist_navigation_button
+    jmp .done
+.reboot:
+    mov esi, s_ist_rb
+    mov byte [ist_single], 128
+    jmp .single
+.error:
+    mov esi, s_ist_back
+    mov byte [ist_single], 129
+.single:
+    call strlen
+    shl ecx, 4
+    add ecx, 32
+    cmp ecx, 160
+    jae .width
+    mov ecx, 160
+.width:
+    mov [ist_nav_w], ecx
+    shr ecx, 1
+    mov eax, 400
+    sub eax, ecx
+    mov [ist_single_x], eax
+    mov cl, [ist_single]
+    mov dl, 1
+    call ist_navigation_button
+.done:
+    popad
+    ret
+
+ist_navigation_button:
+    pushad
+    mov [ist_button_x], eax
+    mov [ist_button_y], ebx
+    mov [ist_button_enabled], dl
+    xor edi, edi
+    test dl, dl
+    jz .normal
+    cmp cl, [ist_press]
+    jne .normal
+    cmp cl, [ist_hover]
+    jne .normal
+    mov edi, 1
+.normal:
+    mov ecx, [ist_nav_w]
+    mov edx, 36
+    call wbtn
+    cmp byte [ist_button_enabled], 0
+    jne .done
+    mov eax, [ist_button_x]
+    add eax, 2
+    mov [r_x], eax
+    mov eax, [ist_button_y]
+    add eax, 2
+    mov [r_y], eax
+    mov eax, [ist_nav_w]
+    sub eax, 4
+    mov [r_w], eax
+    mov dword [r_h], 32
+    mov dword [r_c], C_WHITE
+    call fill_rect
+    call strlen
+    shl ecx, 3
+    mov eax, [ist_nav_w]
+    shr eax, 1
+    add eax, [ist_button_x]
+    sub eax, ecx
+    mov ebx, [ist_button_y]
+    add ebx, 2
+    mov ecx, C_GRAY2
+    call ist_txt
+.done:
+    popad
+    ret
+
+; Installer-local IDs cannot collide with desktop or application controls.
+; 1..27 = answer, 128 = Next, 129 = Back, 0 = background/disabled.
+ist_mouse_hit:
+    xor eax, eax
+    cmp byte [ist_st], 4
+    je .done
+    mov edx, [m_x]
+    mov ecx, [m_y]
+    cmp byte [ist_tz_open], 0
+    jne ist_tz_hit
+    mov eax, ecx
+    sub eax, [ist_nav_y]
+    cmp eax, 36
+    jae .choices
+    cmp byte [ist_single], 0
+    je .pair
+    mov eax, edx
+    sub eax, [ist_single_x]
+    cmp eax, [ist_nav_w]
+    jae .none
+    mov al, [ist_single]
+    ret
+.pair:
+    mov eax, edx
+    sub eax, [ist_back_x]
+    cmp eax, 160
+    jae .next
+    call ist_back_allowed
+    jz .none
+    mov al, 129
+    ret
+.next:
+    mov eax, edx
+    sub eax, [ist_next_x]
+    cmp eax, 160
+    jae .none
+    cmp byte [ist_answered], 0
+    je .none
+    mov al, 128
+    ret
+.choices:
+    cmp byte [ist_st], 11
+    jne .radios
+    sub edx, [ist_combo_x]
+    cmp edx, 320
+    jae .none
+    sub ecx, [ist_option_y]
+    cmp ecx, 36
+    jae .none
+    mov al, 130
+    ret
+.radios:
+    mov eax, [ist_choice_x]
+    cmp edx, eax
+    jb .none
+    add eax, [ist_choice_w]
+    cmp edx, eax
+    jae .none
+    sub ecx, [ist_option_y]
+    jb .none
+    mov eax, ecx
+    xor edx, edx
+    mov ecx, 40
+    div ecx
+    cmp edx, 36
+    jae .none
+    mov edi, eax
+    call ist_nopt
+    cmp edi, eax
+    jae .none
+    lea eax, [edi+1]
+    ret
+.none:
+    xor eax, eax
+.done:
+    ret
+
+ist_mouse:
+    pushad
+    call ist_tz_mouse
+    jc .done
+    mov dword [mouse_wheel_delta], 0
+    call ist_mouse_hit
+    mov dl, [ist_hover]
+    mov [ist_hover], al
+    mov byte [cu_kind], 0
+    test al, al
+    jz .button
+    cmp al, 132
+    jae .button
+    mov byte [cu_kind], 1
+.button:
+    test byte [m_btn], 1
+    jz .released
+    cmp byte [ist_held], 0
+    jne .moving
+    mov byte [ist_held], 1
+    mov [ist_press], al
+    test al, al
+    jz .done
+    jmp .draw
+.moving:
+    cmp dl, al
+    je .done
+    cmp byte [ist_press], 0
+    je .done
+    jmp .draw
+.released:
+    cmp byte [ist_held], 0
+    je .done
+    mov byte [ist_held], 0
+    mov bl, [ist_press]
+    mov byte [ist_press], 0
+    test bl, bl
+    jz .done
+    cmp al, bl
+    jne .draw
+    cmp al, 128
+    je .next
+    cmp al, 129
+    je .back
+    cmp al, 130
+    je .combo
+    cmp al, 131
+    je .scroll
+    cmp al, 132
+    je .close_list
+    dec al
+    mov [ist_sel], al
+    call ist_select_current
+    mov byte [ist_tz_open], 0
+    jmp .draw
+.combo:
+    xor byte [ist_tz_open], 1
+    call ist_tz_reveal
+    jmp .draw
+.close_list:
+    mov byte [ist_tz_open], 0
+    jmp .draw
+.scroll:
+    call ist_tz_page
+    jmp .draw
+.next:
+    cmp byte [ist_st], 5
+    je .reboot
+    cmp byte [ist_st], 8
+    jne .confirm
+.reboot:
+    call ist_reboot
+.confirm:
+    mov byte [ist_hover], 0
+    call ist_confirm
+    jmp .draw
+.back:
+    call ist_back
+.draw:
+    ; Profile rows move vertically to the shorter footer on other steps.
+    ; Recompute hover for the destination step.
+    call ist_mouse_hit
+    mov [ist_hover], al
+    mov byte [cu_kind], 0
+    test al, al
+    jz .redraw
+    cmp al, 132
+    jae .redraw
+    mov byte [cu_kind], 1
+.redraw:
+    call ist_draw
+.done:
+    popad
+    ret
+
+ist_next_en db "Next",0
+ist_next_ru db 0xC4,0xE0,0xEB,0xE5,0xE5,0
+ist_press db 0
+ist_hover db 0
+ist_held db 0
+ist_answered db 0
+ist_chosen times 14 db 0
+ist_saved times 14 db 0
+; Back is unavailable during/after copying and on the welcome screen.
+ist_previous db 0,0,1,13,0,0,2,13,0,2,9,10,11,12
+ist_button_enabled db 0
+ist_button_x dd 0
+ist_button_y dd 0
+
+ist_x dd 80
+ist_y dd 120
+ist_w dd 640
+ist_h dd 360
+ist_body_y dd 180
+ist_option_y dd 300
+ist_nav_y dd 432
+ist_nav_w dd 160
+ist_back_x dd 104
+ist_next_x dd 536
+ist_single_x dd 320
+ist_single db 0
+ist_lines_count dd 0
+ist_combo_x dd 240
+ist_drop_y dd 338
+ist_tz_open db 0
+ist_tz_drag db 0
+ist_tz_focus db 15
+ist_tz_first dd 12
+ist_tz_offset dd 0
+
+; Read-only time-zone field and the shared Main scrollbar in its popup.
+IST_TZ_ROWS equ 7
+IST_TZ_ROW equ 34
+IST_TZ_HEIGHT equ IST_TZ_ROWS*IST_TZ_ROW+4
+
+ist_combo_draw:
+    pushad
+    mov eax, [ist_combo_x]
+    mov ebx, [ist_option_y]
+    mov ecx, 320
+    mov edx, 36
+    mov dword [r_c], C_BLACK
+    call power_box
+    add eax, 2
+    add ebx, 2
+    sub ecx, 4
+    sub edx, 4
+    mov dword [r_c], C_WHITE
+    mov ebp, C_BLACK
+    cmp byte [ist_press], 130
+    jne .fill
+    cmp byte [ist_hover], 130
+    jne .fill
+    mov dword [r_c], C_BLACK
+    mov ebp, C_WHITE
+.fill:
+    call power_box
+    movzx edi, byte [ist_sel]
+    call ist_optname
+    mov eax, [ist_combo_x]
+    add eax, 8
+    mov ebx, [ist_option_y]
+    add ebx, 2
+    mov ecx, ebp
+    call ist_txt
+    mov eax, [ist_combo_x]
+    add eax, 284
+    mov ebx, [ist_option_y]
+    add ebx, 2
+    mov ecx, 2
+    mov edx, 32
+    mov [r_c], ebp
+    call power_box
+    add eax, 10
+    add ebx, 11
+    mov ecx, 14
+    mov edx, 2
+.arrow:
+    call power_box
+    add eax, 2
+    add ebx, 2
+    sub ecx, 4
+    jns .arrow
+    popad
+    ret
+
+ist_tz_reveal:
+    mov al, [ist_sel]
+    mov [ist_tz_focus], al
+    movzx eax, al
+    sub eax, 3
+    jns .clamp
+    xor eax, eax
+.clamp:
+    cmp eax, 20
+    jbe .save
+    mov eax, 20
+.save:
+    mov [ist_tz_first], eax
+    ret
+
+ist_tz_list_draw:
+    pushad
+    mov eax, [ist_combo_x]
+    add eax, 6
+    mov ebx, [ist_drop_y]
+    add ebx, 6
+    mov ecx, 320
+    mov edx, IST_TZ_HEIGHT
+    mov dword [r_c], C_BLACK
+    call power_box
+    sub eax, 6
+    sub ebx, 6
+    call power_box
+    add eax, 2
+    add ebx, 2
+    sub ecx, 4
+    sub edx, 4
+    mov dword [r_c], C_WHITE
+    call power_box
+    xor ebp, ebp
+.row:
+    mov edi, [ist_tz_first]
+    add edi, ebp
+    mov eax, [ist_combo_x]
+    add eax, 2
+    imul ebx, ebp, IST_TZ_ROW
+    add ebx, [ist_drop_y]
+    add ebx, 2
+    mov ecx, 298
+    mov edx, IST_TZ_ROW
+    mov dword [r_c], C_WHITE
+    movzx esi, byte [ist_tz_focus]
+    cmp esi, edi
+    jne .background
+    mov dword [r_c], C_BLACK
+.background:
+    call power_box
+    push ebx
+    call ist_optname
+    pop ebx
+    mov ecx, C_BLACK
+    movzx eax, byte [ist_tz_focus]
+    cmp eax, edi
+    jne .text
+    mov ecx, C_WHITE
+.text:
+    mov eax, [ist_combo_x]
+    add eax, 8
+    add ebx, 1
+    call ist_txt
+    inc ebp
+    cmp ebp, IST_TZ_ROWS
+    jb .row
+    mov eax, [ist_combo_x]
+    add eax, 302
+    mov ebx, [ist_drop_y]
+    add ebx, 2
+    mov ecx, IST_TZ_HEIGHT-4
+    xor edx, edx
+    mov esi, IST_TZ_ROWS
+    mov edi, 27
+    mov ebp, [ist_tz_first]
+    call sbar
+    popad
+    ret
+
+ist_tz_hit:
+    sub edx, [ist_combo_x]
+    cmp edx, 320
+    jae .outside
+    mov eax, ecx
+    sub eax, [ist_option_y]
+    cmp eax, 36
+    jb .field
+    sub ecx, [ist_drop_y]
+    sub ecx, 2
+    cmp ecx, IST_TZ_ROWS*IST_TZ_ROW
+    jae .outside
+    cmp edx, 302
+    jae .scroll
+    mov eax, ecx
+    xor edx, edx
+    mov ecx, IST_TZ_ROW
+    div ecx
+    add eax, [ist_tz_first]
+    inc eax
+    ret
+.field:
+    mov al, 130
+    ret
+.scroll:
+    mov al, 131
+    ret
+.outside:
+    mov al, 132
+    ret
+
+; Existing key codes; Space opens the field, Enter chooses, Esc cancels.
+ist_tz_key:
+    pushad
+    cmp al, 27
+    je .close
+    cmp al, 32
+    je .toggle
+    cmp al, 13
+    jne .arrow
+    cmp byte [ist_tz_open], 0
+    je .next
+    mov al, [ist_tz_focus]
+    mov [ist_sel], al
+    call ist_select_current
+    jmp .close
+.next:
+    call ist_confirm
+    jmp .draw
+.toggle:
+    xor byte [ist_tz_open], 1
+    call ist_tz_reveal
+    jmp .draw
+.arrow:
+    cmp al, 0x90
+    je .up
+    cmp al, 0x91
+    jne .done
+    movzx ebx, byte [ist_tz_focus]
+    cmp byte [ist_tz_open], 0
+    jne .down_value
+    movzx ebx, byte [ist_sel]
+.down_value:
+    cmp ebx, 26
+    jae .done
+    inc ebx
+    jmp .selection
+.up:
+    movzx ebx, byte [ist_tz_focus]
+    cmp byte [ist_tz_open], 0
+    jne .up_value
+    movzx ebx, byte [ist_sel]
+.up_value:
+    test ebx, ebx
+    jz .done
+    dec ebx
+.selection:
+    mov [ist_tz_focus], bl
+    cmp byte [ist_tz_open], 0
+    jne .visible
+    mov [ist_sel], bl
+    call ist_select_current
+.visible:
+    cmp ebx, [ist_tz_first]
+    jae .bottom
+    mov [ist_tz_first], ebx
+.bottom:
+    mov eax, [ist_tz_first]
+    add eax, IST_TZ_ROWS
+    cmp ebx, eax
+    jb .draw
+    sub ebx, IST_TZ_ROWS-1
+    mov [ist_tz_first], ebx
+    jmp .draw
+.close:
+    mov byte [ist_tz_open], 0
+.draw:
+    mov byte [ist_press], 0
+    mov byte [ist_hover], 0
+    call ist_draw
+.done:
+    popad
+    ret
+
+; Shared scrollbar thumb geometry, returned in EAX (top) and ECX (travel).
+ist_tz_thumb:
+    mov ecx, IST_TZ_HEIGHT-8
+    sub ecx, [sb_n]
+    mov eax, [ist_tz_first]
+    imul eax, ecx
+    xor edx, edx
+    mov ebx, 20
+    div ebx
+    add eax, [ist_drop_y]
+    add eax, 4
+    ret
+
+ist_tz_page:
+    call ist_tz_thumb
+    mov ebx, [ist_tz_first]
+    cmp [m_y], eax
+    jae .down
+    sub ebx, IST_TZ_ROWS
+    jmp .clamp
+.down:
+    add ebx, IST_TZ_ROWS
+.clamp:
+    test ebx, ebx
+    jns .max
+    xor ebx, ebx
+.max:
+    cmp ebx, 20
+    jbe .save
+    mov ebx, 20
+.save:
+    mov [ist_tz_first], ebx
+    ret
+
+; CF=1 means the popup consumed this event (wheel or captured thumb).
+ist_tz_mouse:
+    cmp byte [ist_tz_open], 0
+    je .pass
+    xor eax, eax
+    xchg eax, [mouse_wheel_delta]
+    test eax, eax
+    jz .drag
+    mov ebx, [ist_tz_first]
+    add ebx, eax
+    call ist_tz_page.clamp
+    call ist_draw
+    stc
+    ret
+.drag:
+    cmp byte [ist_tz_drag], 0
+    je .grab
+    test byte [m_btn], 1
+    jnz .move
+    mov byte [ist_tz_drag], 0
+    mov byte [ist_held], 0
+    mov byte [ist_press], 0
+    clc
+    ret
+.move:
+    call ist_tz_thumb
+    mov eax, [m_y]
+    sub eax, [ist_tz_offset]
+    sub eax, [ist_drop_y]
+    sub eax, 4
+    jns .positive
+    xor eax, eax
+.positive:
+    cmp eax, ecx
+    jbe .position
+    mov eax, ecx
+.position:
+    imul eax, 20
+    xor edx, edx
+    div ecx
+    cmp eax, [ist_tz_first]
+    je .consumed
+    mov [ist_tz_first], eax
+    call ist_draw
+.consumed:
+    stc
+    ret
+.grab:
+    test byte [m_btn], 1
+    jz .pass
+    cmp byte [ist_held], 0
+    jne .pass
+    call ist_mouse_hit
+    cmp al, 131
+    jne .pass
+    call ist_tz_thumb
+    mov ebx, [m_y]
+    sub ebx, eax
+    cmp ebx, [sb_n]
+    jae .pass
+    mov [ist_tz_offset], ebx
+    mov byte [ist_tz_drag], 1
+    mov byte [ist_held], 1
+    mov byte [cu_kind], 1
+    stc
+    ret
+.pass:
+    clc
+    ret
+
+; Read-only traversal of the installation source snapshot.
+ist_catalog_live:
+    pushad
+    mov edi, esi
+    mov ecx, 1024
+.walk:
+    cmp byte [edi+25], 0
+    jne .hidden
+    movzx eax, word [edi+26]
+    test eax, eax
+    jz .live
+    dec eax
+    shl eax, 6
+    lea edi, [IST_DIR+eax]
+    loop .walk
+.hidden:popad
+    stc
+    ret
+.live:popad
+    clc
+    ret

@@ -39,6 +39,7 @@ fz_draw:
     jc .n                                ; covered by a fullscreen app
     push ecx
     push eax
+    mov [ui_draw_owner], al
     call [fz_drw + eax * 4]
     pop edx
     cmp dl, 6                         ; Main has its own legacy minus button
@@ -55,6 +56,7 @@ fz_draw:
 .n: inc ecx
     cmp ecx, 9
     jb .l
+    mov byte [ui_draw_owner], 0
     popad
     ret
 

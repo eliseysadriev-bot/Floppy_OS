@@ -1,0 +1,9 @@
+---
+description: Scrollbar pointer convention for all Floppy OS interfaces
+alwaysApply: true
+---
+
+For every vertical and horizontal scrollbar, use the hand pointer (cu_kind = 1)
+when hovering its track, thumb, or arrow buttons. Keep the hand pointer while
+dragging the thumb. Apply this to existing and new windows, applications,
+the installer, and dropdown lists, including the time-zone selector.

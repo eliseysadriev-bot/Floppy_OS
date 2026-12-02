@@ -1114,7 +1114,7 @@ dk_parse_size:
     cmp eax, 180
     jb .bad
     shl eax, 1                          ; 1024 / 512
-    cmp eax, FS3_MAX_SECTORS
+    cmp eax, FS3_VDISK_MAX_SECTORS
     ja .bad
     clc
     ret
@@ -2034,7 +2034,7 @@ dk_confirm_key:
     jmp redraw
 .r:ret
 
-; Перезаписать нулями ВСЕ сектора виртуального диска, затем создать чистую FSM2.
+; Перезаписать нулями ВСЕ сектора виртуального диска, затем создать чистую FSM3.
 ; В отличие от быстрого форматирования обнуляет и области данных.
 dk_format_do:
     mov byte [dk_confirm], 0
@@ -2091,7 +2091,7 @@ dk_format_do:
     mov [cur_base], eax
     mov eax, [dk_fsize]
     mov [cur_size], eax
-    mov edi, FS2_BUF
+    mov edi, FS_HDR_BUF
     xor eax, eax
     mov ecx, 128
     cld
@@ -2102,7 +2102,7 @@ dk_format_do:
     mov eax, [dk_fsect]
     cmp eax, [dk_fsize]
     jae .filesystem
-    mov ebx, FS2_BUF
+    mov ebx, FS_HDR_BUF
     call lba_write
     jc .fail
     inc dword [dk_fsect]

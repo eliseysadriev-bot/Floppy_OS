@@ -15,7 +15,7 @@ fs3_file_read:
     mov [fs3_read_name], esi
     cmp byte [fs_state], 3
     jne .fail
-    call fs3_catalog_count       ; validate all 1024 slots first
+    call fs3o_guard       ; validate all 1024 slots first
     jc .fail
     xor ebp, ebp                 ; sector 0..127 of directory
 .sector:
@@ -35,13 +35,15 @@ fs3_file_read:
     add edi, DIR_BUF
     cmp byte [edi + 24], 1       ; a regular file, not a directory
     jne .next_slot
+    cmp byte [edi + 25], 0
+    jne .next_slot
     mov ax, [fs3_folder_id]
     cmp word [edi + 26], ax     ; current directory
     jne .next_slot
     mov esi, [fs3_read_name]
     xor ecx, ecx
 .compare:
-    cmp ecx, 15                  ; max 14 chars + NUL
+    cmp ecx, 16                  ; max 14 chars + NUL
     jae .next_slot
     mov al, [esi + ecx]
     cmp al, [edi + ecx]

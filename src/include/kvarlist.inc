@@ -50,7 +50,7 @@ KVB sb_drag, 0
 KVB sb_ctx, 0
 KVB d2_tm, 0
 KVD ticks, 0
-KVB fclip_ok, 0                        ; 0 empty, 1 file, 2 FSM2 folder
+KVB fclip_ok, 0                        ; 0 empty, 1 file
 KVB fclip_dsk, 0
 KVB fclip_par, 0
 KVS fclip_nm, 16
@@ -81,3 +81,7 @@ KVD pr_h, 368
 ; Modal FloFile titlebar minimize state (append-only ABI; earlier offsets unchanged).
 KVB nm_min, 0
 KVB pr_min, 0
+
+KVD pa_fs3parent, 0
+KVD it_fs3parent, 0
+KVD fclip_parent, 0

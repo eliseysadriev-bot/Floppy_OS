@@ -27,7 +27,7 @@ fs3sr_open:
     mov [fs3sr_name], esi
     cmp byte [fs_state], 3
     jne .fail
-    call fs3_catalog_count
+    call fs3o_guard
     jc .fail
     xor ebp, ebp
 .find:
@@ -38,13 +38,15 @@ fs3sr_open:
     jc .fail
     cmp byte [edi + 24], 1
     jne .next
+    cmp byte [edi + 25], 0
+    jne .next
     mov ax, [fs3_folder_id]
     cmp word [edi + 26], ax
     jne .next
     mov esi, [fs3sr_name]
     xor edx, edx
 .compare:
-    cmp edx, 15
+    cmp edx, 16
     jae .next
     mov al, [esi + edx]
     cmp al, [edi + edx]
@@ -71,7 +73,7 @@ fs3sr_open:
     ret
 
 ; Set up the sector reader for a previously validated chain on this volume.
-; EAX=size, EDX=first cluster. The shared FSM2/3 FAT uses the same EOC word.
+; EAX=size, EDX=first cluster. The FSM3 FAT uses the same EOC word.
 fs3sr_prepare:
     mov [fs3sr_left], eax
     mov [fs3sr_cluster], edx
@@ -161,11 +163,9 @@ fs3sw_begin:
     mov [fs3sw_size], ecx
     cmp byte [fs_state], 3
     jne .fail
-    cmp dword [cur_size], 0          ; Never write physical disks
-    je .fail
     cmp ecx, 4194304
     ja .fail
-    call fs3_catalog_count
+    call fs3o_guard
     jc .fail
     mov eax, [fs3sw_size]
     add eax, 511
@@ -184,13 +184,15 @@ fs3sw_begin:
     jc .fail
     cmp byte [edi + 24], 1
     jne .next
+    cmp byte [edi + 25], 0
+    jne .next
     mov ax, [fs3_folder_id]
     cmp word [edi + 26], ax
     jne .next
     mov esi, [fs3sw_name]
     xor edx, edx
 .compare:
-    cmp edx, 15
+    cmp edx, 16
     jae .next
     mov al, [esi + edx]
     cmp al, [edi + edx]
@@ -238,7 +240,7 @@ fs3sw_begin:
     ret
 
 ; Start a streaming CREATE, without adding an empty catalog entry first.
-; Input: ESI=unique NUL-terminated filename (1..14 bytes), ECX=final size
+; Input: ESI=unique NUL-terminated filename (1..15 bytes), ECX=final size
 ;        (0..4MiB), fs3_folder_id=destination parent.
 ; Commit installs the new catalog entry only after its complete FAT chain
 ; has been staged. Existing files are NEVER overwritten by this API.
@@ -248,8 +250,6 @@ fs3sw_begin_new:
     jne .fail
     mov [fs3sw_name], esi
     mov [fs3sw_size], ecx
-    cmp dword [cur_size], 0
-    je .fail
     cmp ecx, 4194304
     ja .fail
     call fs3o_guard                 ; checks virtual FSM3 and whole catalog
@@ -300,14 +300,12 @@ fs3sw_begin_new:
     stc
     ret
 
-; Validate that stream still refers to the same mounted virtual disk.
+; Validate that stream still refers to the same mounted disk.
 fs3sw_guard:
     cmp byte [fs3sw_active], 1
     jne .fail
     cmp byte [fs_state], 3
     jne .fail
-    cmp dword [cur_size], 0
-    je .fail
     mov al, [cur_drive]
     cmp al, [fs3sw_drive]
     jne .fail
@@ -379,7 +377,7 @@ fs3sw_commit:
     cmp eax, [fs3sw_blocks]
     jne .reject                     ; incomplete: caller may put more/cancel
     ; Verify newly staged FAT chain before changing the directory.
-    mov edi, FS2_BUF
+    mov edi, FS_HDR_BUF
     mov eax, [fs3sw_size]
     test eax, eax
     jz .read_slot
@@ -430,6 +428,12 @@ fs3sw_commit:
     cmp eax, [fs3sw_old_first]
     jne .fail
 .record_ready:
+    call fs_now
+    mov [edi + 32], eax
+    cmp byte [fs3sw_newfile], 0
+    je .flush_record
+    mov [edi + 28], eax
+.flush_record:
     call ata_flush
     jc .fail
     mov eax, [fs3sw_size]
@@ -512,11 +516,11 @@ fs3sw_drive      db 0
 fs3sw_base       dd 0
 fs3sw_disksz     dd 0
 
-; FSM3 bounded 4 MiB sector-by-sector copy on ONE mounted virtual volume.
-; This is not a cross-volume migration interface. It never touches FSM2.
+; FSM3 bounded 4 MiB sector-by-sector copy on ONE mounted volume.
+; The caller selects the source and destination folders on the mounted volume.
 ; Input: ESI=NUL-terminated source name (also used for destination),
 ;        EAX=source parent ID, EDX=destination parent ID (0..1024).
-;        A valid FSM3 virtual disk must already be selected with fs_setdisk.
+;        A valid FSM3 volume must already be selected with fs_setdisk.
 ; Output: CF clear only after the staged sectors have been reread, their
 ;         CRC32 matches and the destination entry has been committed.
 ;         Existing files are preserved. All general registers are preserved.
@@ -529,14 +533,19 @@ FS3_COPY_BUF equ 0x50800           ; 512 B scratch; no overlap with FAT/DIR
 
 fs3_copy_file:
     pushad
+    mov ebx, esi
+    jmp fs3_copy_named_file.saved
+
+; TVOS may copy under a different destination name (EBX).
+fs3_copy_named_file:
+    pushad
+.saved:
     push dword [fs3_folder_id]
     mov byte [fs3cp_between], 0
-    mov [fs3cp_name], esi
+    mov [fs3cp_name], ebx
     mov [fs3cp_dstparent], edx
     cmp byte [fs_state], 3
     jne .fail
-    cmp dword [cur_size], 0         ; no real physical disk writes
-    je .fail
     cmp eax, 1024
     ja .fail
     cmp edx, 1024
@@ -544,7 +553,6 @@ fs3_copy_file:
     cmp byte [fs3sw_active], 0
     jne .fail
     mov [fs3_folder_id], eax
-    mov esi, [fs3cp_name]
     call fs3sr_open
     jc .fail
     call fs3cp_copy_opened

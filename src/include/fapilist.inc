@@ -10,3 +10,5 @@ FAPI files_key
 FAPI files_rclick
 FAPI nm_input
 FAPI err_draw
+
+FAPI files_tools_motion

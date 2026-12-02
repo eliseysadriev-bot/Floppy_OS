@@ -81,7 +81,7 @@ dlg_open_i:
     mov byte [dl_app], 2
     jmp dlg_open_in
 
-; Экспорт из itge (имя не подставляем, расширение можно менять)
+; FloItge export uses a separate name and the same .sga format.
 dlg_open_x:
     mov byte [dl_app], 3
 dlg_open_in:
@@ -136,7 +136,7 @@ dlg_open_in:
     mov [dl_car], cl
 .l: cmp byte [dl_app], 3
     jne .nx
-    mov byte [dl_nohint], 1             ; экспорт: формат - настоящий текст в поле, его можно стереть и заменить
+    mov byte [dl_nohint], 1             ; .sga is already shown in this field
     mov esi, it_nm
     mov edi, dl_name
     xor ecx, ecx
@@ -181,23 +181,15 @@ dlg_list:
     jne .le
     mov dword [lst_ext], 1
 .le:
-    mov dl, [dl_par]
-    mov [fs_par], dl
-    cmp byte [dl_app], 0
-    jne .list
-    call fs_setdisk
-    cmp byte [lst_st], 3
-    jne .list
-    mov dword [lst_ext], 0
     movzx edx, word [dl_fs3par]
     mov [fs3_folder_id], edx
     mov dl, [dl_fs3page]
     mov [fs_par], dl
-.list:
     mov byte [lst_dirs], 1
     call fs_list
     mov byte [lst_dirs], 0
     mov byte [fs_par], 0
+    mov dword [fs3_folder_id], 0
     mov dword [lst_ext], 0
     mov esi, lst_ids
     mov edi, dl_ids
@@ -209,8 +201,6 @@ dlg_list:
     mov al, [lst_st]
     mov byte [dl_fs3], 0
     cmp al, 4
-    jne .status
-    cmp byte [dl_app], 0
     jne .status
     mov byte [dl_fs3], 1
     mov esi, fs3_list_hi
@@ -1037,22 +1027,19 @@ dlg_ok:
     je .r
     mov esi, dl_name
     call dl_mkname
+    call dlg_check_sga
+    jc .format
     call dlg_mount_file
     jc .error
     cmp byte [d2_dlg], 2
     je .open
     mov byte [dl_replace], 0
     mov esi, fn_buf
-    cmp byte [lst_st], 3
-    jne .legacy
     call fs3o_find
     jnc .replace
     cmp eax, -1
     jne .error
     jmp .go
-.legacy:
-    call dir_find
-    jc .go
 .replace:
     mov byte [dl_replace], 1
     mov byte [d2_conf], 1               ; спросить, заменить ли
@@ -1088,6 +1075,10 @@ dlg_ok:
     jmp .r
 .error:
     mov al, 0x36
+    jmp .report
+.format:
+    mov al, 0x5F
+.report:
     call core_err_raise
 .r: popad
     ret
@@ -1095,11 +1086,7 @@ dlg_ok:
 dlg_mount_file:
     mov al, [dl_disk]
     call fs_setdisk
-    jnc .ready
-    cmp byte [dl_app], 0
-    jne .bad
-    cmp byte [lst_st], 3
-    jne .bad
+    jc .bad
     movzx eax, word [dl_fs3par]
     mov [fs3_folder_id], eax
 .ready:
@@ -1110,14 +1097,24 @@ dlg_mount_file:
     ret
 
 dl_mkname:
-    mov al, [dl_par]                    ; диалог работает с папкой dl_par
-    mov [fs_par], al
     cmp byte [dl_app], 0
     jne .pi
     jmp mkname
 .pi:cmp byte [dl_app], 1
     je mkname_p
     jmp mkname_s
+
+; Check save/export only. Open can still import .pcf and .txt.
+dlg_check_sga:
+    cmp byte [d2_dlg], 1
+    jne .ok
+    cmp byte [dl_app], 2
+    jb .ok
+    mov esi, fn_buf
+    jmp is_sga_name
+.ok:
+    clc
+    ret
 
 dlg_conf_yes:
     pushad
@@ -1126,12 +1123,18 @@ dlg_conf_yes:
     mov byte [dl_conf_min], 0
     mov esi, dl_name
     call dl_mkname
+    call dlg_check_sga
+    jc .format
     call dlg_mount_file
     jc .error
     call dlg_commit
     jmp .r
 .error:
     mov al, 0x36
+    jmp .report
+.format:
+    mov al, 0x5F
+.report:
     call core_err_raise
 .r: popad
     ret
@@ -1185,10 +1188,18 @@ dlg_commit:
     mov [ebx], al
     mov al, [dl_par]
     mov [ebx + 1], al                   ; t2_par / pa_par / it_par
-    cmp byte [dl_app], 0
-    jne .copy_name
     movzx eax, word [dl_fs3par]
+    cmp byte [dl_app], 0
+    jne .paint_parent
     mov [t2_fs3parent], eax
+    jmp .copy_name
+.paint_parent:
+    cmp byte [dl_app], 1
+    jne .itge_parent
+    mov [pa_fs3parent], eax
+    jmp .copy_name
+.itge_parent:
+    mov [it_fs3parent], eax
 .copy_name:
     mov esi, fn_buf                     ; имя целиком, с расширением
 .c: lodsb
@@ -1610,8 +1621,6 @@ dlg_press:
 ; Правая кнопка в окне Open: выбрать файл под мышью и показать меню Rename / Delete
 dlg_rclick:
     pushad
-    cmp byte [dl_fs3], 0
-    jne .r
     cmp byte [d2_conf], 0
     jne .r
     cmp byte [dl_ren], 0
@@ -1673,11 +1682,8 @@ dlg_ctx_del:
     je .r
     shl esi, 4
     add esi, dl_names
-    mov al, [dl_disk]
-    call fs_setdisk
+    call dlg_mount_file
     jc .r
-    mov al, [dl_par]
-    mov [fs_par], al
     call file_delete
     mov byte [fs_par], 0
     call dlg_list
@@ -1713,8 +1719,7 @@ dlg_rename_do:
     je .r
     mov esi, dl_name
     call dl_mkname                      ; новое имя с расширением -> fn_buf
-    mov al, [dl_disk]
-    call fs_setdisk
+    call dlg_mount_file
     jc .r
     mov esi, dl_old
     mov edx, fn_buf

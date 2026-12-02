@@ -13,10 +13,25 @@ PA_N        equ 10                      ; сколько отмен
 PA_CX       equ 108                     ; левый верхний угол холста на экране
 PA_CY       equ 90
 
-; Номера для мыши: 200..206 инструменты, 208 ползунок толщины, 213..216 цвета, 229 холст, 230 File,
+PA_PALETTE_X   equ 4
+PA_PALETTE_Y   equ 364
+PA_SWATCH_PITCH equ 31
+PA_SWATCH_SIZE equ 28
+PA_PALETTE_COLS equ 3
+PA_PALETTE_ROWS equ (EDITOR_COLOR_COUNT + PA_PALETTE_COLS - 1) / PA_PALETTE_COLS
+PA_UNDO_Y equ 552
+
+; Mouse IDs: 200..206 tools, 208 size, 100..115 colors, 229 canvas, 230 File,
 ; 231..235 пункты меню
 
 paint_open:
+    push eax
+    mov al, 3
+    call app_require
+    pop eax
+    jnc .package_installed
+    ret
+.package_installed:
     cmp byte [d2_paint], 0
     jne .r
     mov al, 3
@@ -111,6 +126,14 @@ pa_title:
 
 paint_draw:
     pushad
+    pushad
+    mov dword [r_x], 4
+    mov dword [r_y], 42
+    mov dword [r_w], 80
+    mov dword [r_h], 34
+    xor edi, edi
+    call ui_button_rect
+    popad
     xor eax, eax
     mov [cw_x], eax
     mov [cw_y], eax
@@ -154,6 +177,18 @@ paint_draw:
     call pa_caret
 .mn:cmp byte [pa_menu], 0
     je .e
+    pushad
+    mov dword [r_x], 6
+    mov dword [r_y], 82
+    mov dword [r_w], 332
+    mov dword [r_h], 36
+    xor edi, edi
+    mov ecx, 5
+.register_menu_row:
+    call ui_button_rect
+    add dword [r_y], 36
+    loop .register_menu_row
+    popad
     RECT 8, 82, 336, 188, C_BLACK
     RECT 4, 78, 336, 188, C_BLACK
     RECT 6, 80, 332, 184, C_WHITE
@@ -257,9 +292,10 @@ pa_tools:
     popad
     ret
 
-; Один слой значка: esi - 32 строки по 32 точки, цвет в pa_t5, угол кнопки pa_t3, pa_t4
+; ESI = a 32-pixel-wide mask, EAX = height, pa_t5 = color.
 pa_layer:
     pushad
+    mov ebp, eax
     xor ebx, ebx
 .r: mov edx, [esi + ebx * 4]
     xor ecx, ecx
@@ -284,14 +320,17 @@ pa_layer:
     lea eax, [edi + 4]
     add eax, [pa_t3]
     add ebx, [pa_t4]
-    add ebx, 4
+    mov edx, 40
+    sub edx, ebp
+    shr edx, 1
+    add ebx, edx
     mov edx, 1
     mov esi, [pa_t5]
     call pa_box
     popad
     jmp .cl
 .nr:inc ebx
-    cmp ebx, 32
+    cmp ebx, ebp
     jb .r
     popad
     ret
@@ -309,10 +348,21 @@ pa_icon:
     mov edx, 34
     mov esi, C_WHITE
     call pa_box
-.ns:cmp ebp, 8
-    jae .e
+.ns:
+    mov esi, cur_brush_k
+    test ebp, ebp
+    jz .cursor
+    mov esi, cur_bucket_k
+    cmp ebp, 2
+    je .cursor
     mov esi, ebp
+    dec esi
+    cmp ebp, 2
+    jb .tool_slot
+    dec esi
+.tool_slot:
     shl esi, 7
+    mov eax, 32
     mov [pa_t6], esi
     add esi, pa_iw
     mov dword [pa_t5], 7                ; светло-серый
@@ -325,58 +375,69 @@ pa_icon:
     add esi, pa_ib
     mov dword [pa_t5], C_BLUE
     call pa_layer
+    jmp .e
+.cursor:
+    mov eax, 34
+    mov dword [pa_t5], C_BLACK
+    call pa_layer
+    add esi, 34 * 4
+    mov dword [pa_t5], C_WHITE
+    call pa_layer
+    add esi, 34 * 4
+    mov dword [pa_t5], C_BLUE
+    call pa_layer
 .e: popad
     ret
 
-; Палитра слева под толщиной: 4 цвета в два столбца, выбранный в рамке
+; Colors are indexed directly by the VGA color saved in PCF files.
 pa_palette:
     pushad
     xor ebp, ebp
-.p: mov eax, ebp
-    and eax, 1
-    imul eax, 44
-    add eax, 4
-    mov [pa_t3], eax
+.swatch:
     mov eax, ebp
-    shr eax, 1
-    add eax, 6
-    call pa_ry
-    mov [pa_t4], eax
+    xor edx, edx
+    mov ecx, PA_PALETTE_COLS
+    div ecx
+    mov ebx, eax
+    imul edx, PA_SWATCH_PITCH
+    add edx, PA_PALETTE_X
+    mov [pa_t3], edx
+    imul ebx, PA_SWATCH_PITCH
+    add ebx, PA_PALETTE_Y
+    mov [pa_t4], ebx
     mov eax, [pa_t3]
-    mov ebx, [pa_t4]
-    mov ecx, 40
-    mov edx, 40
+    mov ecx, PA_SWATCH_SIZE
+    mov edx, ecx
     xor esi, esi
     call pa_box
     mov eax, [pa_t3]
-    add eax, 2
     mov ebx, [pa_t4]
+    add eax, 2
     add ebx, 2
-    mov ecx, 36
-    mov edx, 36
+    mov ecx, PA_SWATCH_SIZE - 4
+    mov edx, ecx
     mov esi, C_WHITE
     call pa_box
-    movzx esi, byte [pa_pal + ebp]
-    mov eax, esi
-    cmp al, [pa_col]
-    jne .n
     mov eax, [pa_t3]
-    add eax, 6
     mov ebx, [pa_t4]
-    add ebx, 6
-    mov ecx, 28
-    mov edx, 28
-    jmp .c
-.n: mov eax, [pa_t3]
+    mov edx, ebp
+    cmp dl, [pa_col]
+    jne .unselected
+    add eax, 5
+    add ebx, 5
+    mov ecx, PA_SWATCH_SIZE - 10
+    jmp .fill
+.unselected:
     add eax, 2
-    mov ebx, [pa_t4]
     add ebx, 2
-    mov ecx, 36
-    mov edx, 36
-.c: call pa_box
+    mov ecx, PA_SWATCH_SIZE - 4
+.fill:
+    mov edx, ecx
+    mov esi, ebp
+    call pa_box
     inc ebp
-    cmp ebp, 4
-    jb .p
+    cmp ebp, EDITOR_COLOR_COUNT
+    jb .swatch
     popad
     ret
 
@@ -921,6 +982,8 @@ pa_shape:
 ; Предпросмотр фигуры: точки рисуются быстро - видеорегистры настраиваются один раз на всю фигуру,
 ; а не на каждую точку (так курсор мыши не мерцает, пока рисуется круг или линия)
 pa_xon:
+    call frame_available
+    jc .n
     cmp dword [pa_pt], pa_xorpt
     jne .n
     mov dword [pa_pt], pa_xorfast
@@ -1306,9 +1369,7 @@ pa_redo:
 ; Две кнопки со стрелками под палитрой: назад (отмена) и вперёд
 pa_arrows:
     pushad
-    mov eax, 8
-    call pa_ry
-    mov [pa_t4], eax
+    mov dword [pa_t4], PA_UNDO_Y
     xor ebp, ebp
 .b: mov eax, ebp
     imul eax, 44
@@ -1699,7 +1760,35 @@ paint_hit:
     jae .z
     mov al, 208
     ret
-.gr:mov eax, esi
+.gr:
+    cmp edi, PA_PALETTE_Y
+    jb .old_grid
+    cmp edi, PA_PALETTE_Y + PA_PALETTE_ROWS * PA_SWATCH_PITCH
+    jae .old_grid
+    mov eax, esi
+    sub eax, PA_PALETTE_X
+    xor edx, edx
+    mov ecx, PA_SWATCH_PITCH
+    div ecx
+    cmp eax, PA_PALETTE_COLS
+    jae .z
+    cmp edx, PA_SWATCH_SIZE
+    jae .z
+    mov ebx, eax
+    mov eax, edi
+    sub eax, PA_PALETTE_Y
+    xor edx, edx
+    div ecx
+    cmp edx, PA_SWATCH_SIZE
+    jae .z
+    imul eax, PA_PALETTE_COLS
+    add eax, ebx
+    cmp eax, EDITOR_COLOR_COUNT
+    jae .z
+    add eax, EDITOR_SWATCH_FIRST
+    ret
+.old_grid:
+    mov eax, esi
     sub eax, 4
     xor edx, edx
     mov ecx, 44
@@ -1708,6 +1797,13 @@ paint_hit:
     jae .z
     cmp eax, 1
     ja .z
+    cmp edi, PA_UNDO_Y
+    jb .scan_tools
+    cmp edi, PA_UNDO_Y + 40
+    jae .z
+    add eax, 225
+    ret
+.scan_tools:
     mov [pa_t1], eax
     xor ebx, ebx
 .rw:mov eax, ebx
@@ -1718,29 +1814,15 @@ paint_hit:
     cmp edi, eax
     jb .fnd
 .nx:inc ebx
-    cmp ebx, 9
+    cmp ebx, 4
     jb .rw
     jmp .z
 .fnd:
     lea eax, [ebx * 2]
     add eax, [pa_t1]
     cmp eax, 7
-    je .undo
-    cmp eax, 12
-    jb .id
-    cmp eax, 16
-    je .un2
-    ja .rd2
-    add eax, 201
-    ret
-.un2:mov al, 225
-    ret
-.rd2:mov al, 226
-    ret
-.id:add eax, 200
-    ret
-.undo:
-    xor al, al                          ; кнопки отмены нет: отмена на Ctrl+Z
+    jae .z
+    add eax, 200
     ret
 .cv:mov eax, esi
     sub eax, PA_CX
@@ -1775,7 +1857,18 @@ paint_press:
     mov byte [pa_menu], 1
     call paint_draw
     jmp .r
-.nt:cmp al, 206
+.nt:
+    cmp al, EDITOR_SWATCH_FIRST
+    jb .tools
+    cmp al, EDITOR_SWATCH_FIRST + EDITOR_COLOR_COUNT
+    jae .tools
+    sub al, EDITOR_SWATCH_FIRST
+    mov [pa_col], al
+    call pa_tools
+    call pa_palette
+    jmp .r
+.tools:
+    cmp al, 206
     ja .ns
     cmp al, 200
     jb .r
@@ -1795,19 +1888,10 @@ paint_press:
     call pa_pop
     jmp .r
 .n21:cmp al, 226
-    jne .nco
+    jne .canvas
     call pa_redo
     jmp .r
-.nco:
-    cmp al, 216
-    ja .ncv
-    movzx eax, al
-    mov al, [pa_pal + eax - 213]
-    mov [pa_col], al
-    call pa_tools
-    call pa_palette
-    jmp .r
-.ncv:
+.canvas:
     cmp al, 229
     jne .r
     mov eax, [m_x]
@@ -2079,8 +2163,8 @@ paint_save:
     mov al, [pa_dsk]
     call fs_setdisk
     jc .e
-    mov al, [pa_par]
-    mov [fs_par], al
+    mov eax, [pa_fs3parent]
+    mov [fs3_folder_id], eax
     call pa_pack
     mov esi, fn_buf
     call file_write
@@ -2141,6 +2225,13 @@ paint_saveto:
 
 ; Открыть картинку: al - диск, esi - имя файла с расширением
 paint_open_named:
+    push eax
+    mov al, 3
+    call app_require
+    pop eax
+    jnc .package_installed
+    ret
+.package_installed:
     pushad
     call wait_start
     mov [on_disk], al
@@ -2213,8 +2304,8 @@ paint_open_named:
     mov byte [pa_text], 0
     mov al, [on_disk]
     mov [pa_dsk], al
-    mov al, [fs_par]
-    mov [pa_par], al
+    mov eax, [fs3_folder_id]
+    mov [pa_fs3parent], eax
     mov esi, fn_buf
     mov edi, pa_nm
 .nm:lodsb
@@ -2316,7 +2407,6 @@ papf_r        dd 0
 papf_len      dd 0
 papf_dy       dd 0
 pa_ttl      times 24 db 0
-pa_pal      db 0, 1, 8, 15                      ; чёрный, синий, серый, белый
 pa_dn       db 1, 3, 5, 9
 pa_dt       dd pa_d1, pa_d3, pa_d5, pa_d9
 pa_d1       db 1
@@ -2349,26 +2439,10 @@ pa_iw       dd 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x000
             dd 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000
             dd 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000
             dd 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000
-            dd 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000
-            dd 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000
-            dd 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000
-            dd 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000
-            dd 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000
-            dd 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000
-            dd 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000
-            dd 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000
-pa_ic       dd 0x00000000, 0x00000000, 0x000000F0, 0x000000F0, 0x0000030C, 0x0000030C, 0x00000C0C, 0x00000C0C
-            dd 0x00003030, 0x00003030, 0x0000C0C0, 0x0000C0C0, 0x00030300, 0x00030300, 0x000C0C00, 0x000C0C00
-            dd 0x00F03000, 0x00F03000, 0x003CC000, 0x003CC000, 0x000F0000, 0x000F0000, 0x00030000, 0x00030000
-            dd 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000
-            dd 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x3FFFFFFC, 0x3FFFFFFC
+pa_ic       dd 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x3FFFFFFC, 0x3FFFFFFC
             dd 0x3001800C, 0x3001800C, 0x3001800C, 0x3001800C, 0x3001800C, 0x3001800C, 0x3001800C, 0x3001800C
             dd 0x3001800C, 0x3001800C, 0x3001800C, 0x3001800C, 0x3001800C, 0x3001800C, 0x3001800C, 0x3001800C
             dd 0x3FFFFFFC, 0x3FFFFFFC, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000
-            dd 0x00000000, 0x00000000, 0x00FFFF00, 0x00FFFF00, 0x03C003C0, 0x03C003C0, 0x030000C0, 0x030000C0
-            dd 0x3FFFFFFC, 0x3FFFFFFC, 0x3000000C, 0x3000000C, 0x3000000C, 0x3000000C, 0x3000000C, 0x3000000C
-            dd 0x3000000C, 0x3000000C, 0x3000000C, 0x3000000C, 0x0C000030, 0x0C000030, 0x0C000030, 0x0C000030
-            dd 0x030000C0, 0x030000C0, 0x01FFFF80, 0x01FFFF80, 0x00000000, 0x00000000, 0x00000000, 0x00000000
             dd 0x00000000, 0x00000000, 0x0000003C, 0x0000003C, 0x000000FC, 0x000000FC, 0x000003F0, 0x000003F0
             dd 0x00000FC0, 0x00000FC0, 0x00003F00, 0x00003F00, 0x0000FC00, 0x0000FC00, 0x0003F000, 0x0003F000
             dd 0x000FC000, 0x000FC000, 0x003F0000, 0x003F0000, 0x00FC0000, 0x00FC0000, 0x03F00000, 0x03F00000
@@ -2390,17 +2464,9 @@ pa_ic       dd 0x00000000, 0x00000000, 0x000000F0, 0x000000F0, 0x0000030C, 0x000
             dd 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000
             dd 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000
 pa_ib       dd 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000
-            dd 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000
-            dd 0x00000000, 0x00000000, 0x03C00000, 0x03C00000, 0x0FF00000, 0x0FF00000, 0x0FFC0000, 0x0FFC0000
-            dd 0x0FFC0000, 0x0FFC0000, 0x0FF00000, 0x0FF00000, 0x00000000, 0x00000000, 0x00000000, 0x00000000
-            dd 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000
             dd 0x00007FF0, 0x00007FF0, 0x00007FF0, 0x00007FF0, 0x00007FF0, 0x00007FF0, 0x00007FF0, 0x00007FF0
             dd 0x00007FF0, 0x00007FF0, 0x00007FF0, 0x00007FF0, 0x00007FF0, 0x00007FF0, 0x00007FF0, 0x00007FF0
             dd 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000
-            dd 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000
-            dd 0x00000000, 0x00000000, 0x0FFFFFF0, 0x0FFFFFF0, 0x0FFFFFF0, 0x0FFFFFF0, 0x0FFFFFF0, 0x0FFFFFF0
-            dd 0x0FFFFFF0, 0x0FFFFFF0, 0x0FFFFFF0, 0x0FFFFFF0, 0x03FFFFC0, 0x03FFFFC0, 0x03FFFFC0, 0x03FFFFC0
-            dd 0x00FFFF00, 0x00FFFF00, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000
             dd 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000
             dd 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000
             dd 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000
@@ -2421,6 +2487,10 @@ pa_ib       dd 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x000
             dd 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000
             dd 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000
             dd 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x00000000
+%define FLOPAINT_TOOL_ART
+%include "src/kernel/cursor_art.inc"
+%undef FLOPAINT_TOOL_ART
+
 pa_lbl      db "B", 0, "E", 0, "F", 0, "L", 0, "R", 0, "C", 0, "P", 0, "T", 0, "1", 0, "3", 0, "5", 0, "9", 0
 s_paint     db "FloPaint", 0
 s_pa_new    db "New", 0

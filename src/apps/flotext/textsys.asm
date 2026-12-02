@@ -31,6 +31,7 @@ times 0x100 - ($ - $$) db 0
     db 0, 0, 0, 0                       ; d2_text, t_menu, t2_top, (пусто)
     dd 0                                ; t2_sbo
     dd 0, 0                             ; txl_top, t2_fs3parent
+    dd 0                                ; tx_note_len
 times 0x200 - ($ - $$) db 0
 
 TX_ROWS equ 100                         ; всего строк (видно 16, остальное прокручивается)

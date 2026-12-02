@@ -1,5 +1,5 @@
 ; Floppy OS 2.0 error window. Codes encoded in d2_err as (section << 4) | number.
-; Sections: 1 Boot, 2 Kernel, 3 FloFile, 4 Disks/FSM2/FSM3, 5 Apps.
+; Sections: 1 Boot, 2 Kernel, 3 FloFile, 4 Disks/FSM3, 5 Apps.
 ; The error window is drawn by the kernel, not by Error4x*.sys modules.
 core_err_raise:
     pushad
@@ -244,6 +244,8 @@ core_err_en_5_13 db "Filename required", 0
 core_err_ru_5_13 db 0xCD, 0xF3, 0xE6, 0xED, 0xEE, 0x20, 0xE8, 0xEC, 0xFF, 0x20, 0xF4, 0xE0, 0xE9, 0xEB, 0xE0, 0
 core_err_en_5_14 db "Filename too long", 0
 core_err_ru_5_14 db 0xD1, 0xEB, 0xE8, 0xF8, 0xEA, 0xEE, 0xEC, 0x20, 0xE4, 0xEB, 0xE8, 0xED, 0xED, 0xEE, 0xE5, 0x20, 0xE8, 0xEC, 0xFF, 0
+core_err_en_5_15 db "Use .sga format", 0
+core_err_ru_5_15 db 0xD4, 0xEE, 0xF0, 0xEC, 0xE0, 0xF2, " .sga", 0
 core_err_en:
     dd core_err_unknown_en
     dd core_err_en_1_1
@@ -324,7 +326,7 @@ core_err_en:
     dd core_err_en_5_12
     dd core_err_en_5_13
     dd core_err_en_5_14
-    dd core_err_unknown_en
+    dd core_err_en_5_15
 core_err_ru:
     dd core_err_unknown_ru
     dd core_err_ru_1_1
@@ -405,4 +407,4 @@ core_err_ru:
     dd core_err_ru_5_12
     dd core_err_ru_5_13
     dd core_err_ru_5_14
-    dd core_err_unknown_ru
+    dd core_err_ru_5_15

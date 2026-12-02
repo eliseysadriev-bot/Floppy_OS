@@ -42,5 +42,9 @@ MODSIZE equ 16
 ; Последний модуль в pm.img. Календарь обязан начинаться на LBA 437.
 ; Предыдущие модули: boot 1, kernel 256, calc 8, text 16, paint 32,
 ; files 48, boil 12, itge 64. До текущего модуля всего 437 секторов.
-; Заполняем образ до 64 МБ ТОЛЬКО ПОСЛЕ 16 секторов календаря.
-times 64 * 1024 * 1024 - (1 + 256 + 8 + 16 + 32 + 48 + 12 + 64) * 512 - ($ - $$) db 0
+%include "src/include/hibernate_layout.inc"
+; Keep FSM3 on the first 64 MiB and provision the hibernation area.
+CAL_OFFSET equ 437 * 512
+times HB_VOLUME_BYTES - CAL_OFFSET - ($ - $$) db 0
+dd HB_LAYOUT_MAGIC
+times HB_DISK_BYTES - CAL_OFFSET - ($ - $$) db 0

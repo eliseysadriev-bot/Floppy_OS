@@ -41,6 +41,11 @@ st_save:
     mov [edi + 11], al           ; Welcome preference, no separate file
     mov al, [pan_height]
     mov [edi + 12], al           ; bottom panel height, persistent
+    mov al, [tv_startup]
+    mov [edi + 13], al
+    mov al, [app_profile]
+    mov [edi + 14], al
+    mov dword [edi + 15], 'PKG1'
     mov eax, ST_SECT
     mov dl, [sys_dsk]
     mov ebx, IST_DIR
@@ -104,6 +109,16 @@ st_load:
     ja .old_panel
     mov [pan_height], al
 .old_panel:
+    cmp byte [esi + 13], 1
+    sete byte [tv_startup]
+    cmp dword [esi + 15], 'PKG1'
+    jne .profile_done
+    mov al, [esi + 14]
+    cmp al, 3
+    ja .profile_done
+    mov [app_profile], al
+    call app_apply
+.profile_done:
     mov al, [esi + 4]
     mov [dk_theme], al
     mov al, [esi + 5]
@@ -143,8 +158,9 @@ st_box:
 
 ; Подпись esi в строке ebx (от верха окна)
 st_label:
-    mov eax, [st_x]
-    add eax, 16
+    mov eax, 16
+st_label_at:
+    add eax, [st_x]
     mov [t_x], eax
     mov eax, [st_y]
     add eax, ebx
@@ -361,6 +377,24 @@ st_draw:
     mov esi, s_on
 .c1:mov eax, 16
     mov ecx, 120
+    mov edx, 36
+    call wbtn
+    push ebx
+    sub ebx, 36
+    mov eax, 160
+    mov esi, s_tv_startup
+    call st_label_at
+    pop ebx
+    mov al, TV_SETTINGS_HIT
+    mov dl, TV_SETTINGS_BUTTON
+    call ui_button_state
+    mov esi, s_tv_desktop
+    cmp byte [tv_startup], 0
+    je .startup_button
+    mov esi, s_tv_name
+.startup_button:
+    mov eax, 160
+    mov ecx, 244
     mov edx, 36
     call wbtn
     call st_menudraw
@@ -758,7 +792,14 @@ st_hit:
     cmp esi, 16
     jb .in
     cmp esi, 136
+    jbe .clock_hit
+    cmp esi, 160
+    jb .in
+    cmp esi, 404
     ja .in
+    mov al, TV_SETTINGS_HIT
+    jmp .y
+.clock_hit:
     mov al, 253
     jmp .y
 .rgr:                                   ; вкладка Region: строки по 72, кнопки в нижних 36
@@ -808,6 +849,13 @@ st_hit:
 
 ; Нажали мышью в окне Settings: al - что
 st_press:
+    cmp al, TV_SETTINGS_HIT
+    jne .region
+    mov byte [st_menu], 0
+    mov dl, TV_SETTINGS_BUTTON
+    call ui_button_capture
+    jmp redraw
+.region:
     cmp al, 124                         ; Region: язык, раскладка, пояс - и +
     je .rg1
     cmp al, 125
@@ -1035,8 +1083,47 @@ dt_change:
     ret
 
 ; Цвета 3 и 4 (рабочий стол) и 5 (середина курсора) из выбранных наборов
+; The editors share the same indexed colors for PCF and SGA artwork.
+; DAC entries 2..5 normally carry desktop and cursor theme colors.
+sync_editor_palette:
+    pushad
+    mov al, [d2_paint]
+    or al, [d2_itge]
+    cmp al, [editor_palette_active]
+    je .done
+    mov [editor_palette_active], al
+    test al, al
+    jz .desktop
+    mov esi, editor_dac
+    mov ecx, 4
+.color:
+    lodsb
+    call pal_rgb
+    add esi, 3
+    loop .color
+    call pal_theme
+    jmp .done
+.desktop:
+    mov byte [cp_col + 1], 5
+    call set_palette
+.done:
+    popad
+    ret
+
+editor_palette_active db 0
+editor_dac db 2, 0, 42, 0, 3, 0, 42, 42, 4, 42, 0, 0, 5, 42, 0, 42
+editor_cursor_colors db C_WHITE, C_GRAY, C_BLUE, C_BLACK
+
 pal_theme:
     pushad
+    cmp byte [editor_palette_active], 0
+    je .desktop
+    movzx eax, byte [cu_theme]
+    mov al, [editor_cursor_colors + eax]
+    mov [cp_col + 1], al
+    popad
+    ret
+.desktop:
     movzx esi, byte [dk_theme]
     imul esi, 6
     add esi, dk_tab
@@ -1350,6 +1437,10 @@ clock_covered:
 
 ; Каждые полсекунды: минута сменилась - подправить часы (если их ничто не закрывает)
 clock_tick:
+    cmp byte [pw_open], 0
+    jne .r
+    cmp byte [tv_active], 0
+    jne .r
     cmp byte [d2_ist], 0
     jne .r
     cmp byte [d2_wl], 0

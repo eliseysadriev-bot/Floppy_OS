@@ -1,6 +1,29 @@
-; Floppy OS 2.0 - Shut Down button and confirmation dialog.
-; The fourth desktop button is placed under Setting (not in Main).
-; No filesystem writes are performed on shutdown.
+; Desktop power controls and modal action selector.
+PW_WIDTH         equ 272
+PW_HEIGHT        equ 200
+PW_TOP           equ 47
+PW_ROW_HEIGHT    equ 34
+PW_BUTTON_Y      equ 154
+PW_BUTTON_X      equ 16
+PW_BUTTON_W      equ 110
+PW_BUTTON_H      equ 36
+PW_CANCEL_X      equ PW_WIDTH - PW_BUTTON_X - PW_BUTTON_W
+PW_HIT_OK        equ 180
+PW_HIT_CANCEL    equ 181
+PW_HIT_REBOOT    equ 182
+PW_HIT_SHUTDOWN  equ 183
+PW_HIT_HIBERNATE equ 184
+PW_REBOOT        equ 0
+PW_HIBERNATION   equ 1
+PW_SHUTDOWN      equ 2
+
+power_ask:
+    mov byte [pw_open], 1
+    mov byte [pw_selected], PW_SHUTDOWN
+    mov byte [pw_down], 0
+    mov dword [pw_x], (800 - PW_WIDTH) / 2
+    mov dword [pw_y], (600 - PW_HEIGHT) / 2
+    jmp redraw
 
 power_button_draw:
     pushad
@@ -35,61 +58,91 @@ power_button_draw:
     popad
     ret
 
- ; Confirmation dialog follows the system Save changes? dialog (sv_draw).
-; Keep the window at (208,218); its height accommodates File, question and buttons.
-; Standard wbtn draws the border, centers 16px text, and handles pressed state.
+; Clear alternating pixels in the four VGA planes to darken the desktop.
+; The modal is drawn afterward with the ordinary palette.
+power_dialog_backdrop:
+    cmp byte [render_ready], 0
+    je .vga
+    pushad
+    xor ebx, ebx
+.row_ram:
+    imul edi, ebx, 800
+    add edi, RENDER_CANVAS
+    mov eax, ebx
+    and eax, 1
+    add edi, eax
+    mov ecx, 400
+.darken:
+    mov byte [edi], 0
+    add edi, 2
+    loop .darken
+    inc ebx
+    cmp ebx, 600
+    jb .row_ram
+    mov dword [r_x], 0
+    mov dword [r_y], 0
+    mov dword [r_w], 800
+    mov dword [r_h], 600
+    call render_mark
+    popad
+    ret
+.vga:
+    pushad
+    mov dx, 0x3C4
+    mov ax, 0x0F02
+    out dx, ax
+    mov dx, 0x3CE
+    mov ax, 0x0005
+    out dx, ax
+    mov ax, 0x0003
+    out dx, ax
+    mov ax, 0x0000
+    out dx, ax
+    mov ax, 0x0F01
+    out dx, ax
+    mov edi, VGA
+    mov ebx, 600
+    mov ah, 0xAA
+    mov al, 8
+.row:
+    out dx, ax
+    mov ecx, 100
+.pixel_byte:
+    mov al, [edi]
+    mov [edi], al
+    inc edi
+    loop .pixel_byte
+    xor ah, 0xFF
+    mov al, 8
+    dec ebx
+    jnz .row
+    mov ax, 0xFF08
+    out dx, ax
+    popad
+    ret
+
 power_dialog_draw:
     pushad
     push dword [cw_x]
     push dword [cw_y]
-    cmp byte [pw_min], 0
-    je .expanded
-    mov dword [cw_x], 0
-    mov dword [cw_y], 0
-    mov eax, 646
-    mov ebx, 468
-    mov ecx, 144
-    mov edx, 36
-    mov esi, pw_mini_title
-    xor edi, edi
-    call wbtn
-    jmp .done
-.expanded:
-    MODRECT pw_x, pw_y, 6, 6, 390, 232, C_BLACK
-    MODRECT pw_x, pw_y, 0, 0, 390, 232, C_BLACK
-    MODRECT pw_x, pw_y, 2, 2, 386, 228, C_WHITE
-    MODRECT pw_x, pw_y, 2, 40, 386, 2, C_BLACK
+    MODRECT pw_x, pw_y, 6, 6, PW_WIDTH, PW_HEIGHT, C_BLACK
+    MODRECT pw_x, pw_y, 0, 0, PW_WIDTH, PW_HEIGHT, C_BLACK
+    MODRECT pw_x, pw_y, 2, 2, PW_WIDTH - 4, PW_HEIGHT - 4, C_WHITE
+    MODRECT pw_x, pw_y, 2, 40, PW_WIDTH - 4, 2, C_BLACK
     mov eax, [pw_x]
     mov ebx, [pw_y]
     add ebx, 4
-    mov edx, 390
+    mov edx, PW_WIDTH
     mov esi, sys_title_text
     call sys_modal_center
-    mov eax, [pw_x]
-    mov ebx, [pw_y]
-    add ebx, 116
-    mov edx, 390
-    mov esi, pw_question
-    call sys_modal_center
 
-    ; Same frameless title controls as Main/About. Dark while pressed.
-    xor edi, edi
-    cmp byte [pw_down], 201
-    jne .minus_normal
-    mov edi, 1
-.minus_normal:
-    mov eax, [pw_x]
-    add eax, 324
-    mov ebx, [pw_y]
-    add ebx, 8
-    call mbtn
     xor edi, edi
     cmp byte [pw_down], 202
     jne .cross_normal
     mov edi, 1
 .cross_normal:
     mov eax, [pw_x]
-    add eax, 358
+    add eax, PW_WIDTH - 32
     mov ebx, [pw_y]
     add ebx, 8
     call xbtn
@@ -97,56 +150,102 @@ power_dialog_draw:
     mov [cw_x], eax
     mov eax, [pw_y]
     mov [cw_y], eax
-    mov eax, 26
-    mov ebx, 172
-    mov ecx, 160
-    mov edx, 40
+    call power_draw_choices
+    mov eax, PW_BUTTON_X
+    mov ebx, PW_BUTTON_Y
+    mov ecx, PW_BUTTON_W
+    mov edx, PW_BUTTON_H
     xor edi, edi
-    cmp byte [pw_down], 180
+    cmp byte [pw_down], PW_HIT_OK
     jne .draw_off
     mov edi, 1
 .draw_off:
     mov esi, pw_ok
     call wbtn
 
-    mov eax, 202
-    mov ebx, 172
-    mov ecx, 160
-    mov edx, 40
+    mov eax, PW_CANCEL_X
+    mov ebx, PW_BUTTON_Y
+    mov ecx, PW_BUTTON_W
+    mov edx, PW_BUTTON_H
     xor edi, edi
-    cmp byte [pw_down], 181
+    cmp byte [pw_down], PW_HIT_CANCEL
     jne .draw_cancel
     mov edi, 1
 .draw_cancel:
     mov esi, pw_cancel
     call wbtn
-    mov eax, [pw_x]
-    mov ebx, [pw_y]
-    mov ecx, 390
-    mov dl, [pw_file_menu]
-    call sys_file_draw
-.done:
     pop dword [cw_y]
     pop dword [cw_x]
     popad
     ret
 
-; Relative hit zones in the original 390x176 dialog.
-power_dialog_hit:
-    cmp byte [pw_min], 0
-    je .expanded
-    xor al, al
-    cmp edx, 646
-    jb .none
-    cmp edx, 790
-    ja .none
-    cmp ecx, 468
-    jb .none
-    cmp ecx, 504
-    ja .none
-    mov al, 203                         ; restore
+power_draw_choices:
+    xor ebp, ebp
+.next:
+    imul ebx, ebp, PW_ROW_HEIGHT
+    add ebx, PW_TOP
+    mov esi, [pw_labels + ebp * 4]
+    mov dword [r_c], C_BLACK
+    cmp ebp, PW_HIBERNATION
+    jne .box
+    cmp byte [HB_ENABLED], 0
+    jne .box
+    mov dword [r_c], C_GRAY2
+.box:
+    mov eax, 24
+    add ebx, 6
+    mov ecx, 22
+    mov edx, 22
+    call power_box
+    mov eax, 26
+    add ebx, 2
+    mov ecx, 18
+    mov edx, 18
+    mov dword [r_c], C_WHITE
+    call power_box
+    mov dword [r_c], C_BLACK
+    cmp ebp, PW_HIBERNATION
+    jne .mark
+    cmp byte [HB_ENABLED], 0
+    jne .mark
+    mov dword [r_c], C_GRAY2
+.mark:
+    mov eax, ebp
+    cmp [pw_selected], al
+    jne .label
+    mov eax, 30
+    add ebx, 4
+    mov ecx, 10
+    mov edx, 10
+    call power_box
+    sub ebx, 4
+.label:
+    mov eax, [pw_x]
+    add eax, 56
+    mov [t_x], eax
+    mov eax, [pw_y]
+    lea eax, [eax + ebx - 6]
+    mov [t_y], eax
+    call draw_big
+    inc ebp
+    cmp ebp, 3
+    jb .next
     ret
-.expanded:
+
+; Draw a box at dialog-relative coordinates without changing the registers.
+power_box:
+    pushad
+    add eax, [cw_x]
+    add ebx, [cw_y]
+    mov [r_x], eax
+    mov [r_y], ebx
+    mov [r_w], ecx
+    mov [r_h], edx
+    call fill_rect
+    popad
+    ret
+
+power_dialog_hit:
     mov esi, edx
     sub esi, [pw_x]
     js .none
@@ -154,66 +253,138 @@ power_dialog_hit:
     sub edi, [pw_y]
     js .none
     xor al, al
-    cmp esi, 390
+    cmp esi, PW_WIDTH
     ja .done
-    cmp edi, 232
+    cmp edi, PW_HEIGHT
     ja .done
-    mov dl, [pw_file_menu]
-    call sys_file_hit
-    test al, al
-    jnz .done
-    ; Title buttons are tested before dragging the header.
+    ; Check the close button before dragging the title bar.
     cmp edi, 6
     jb .buttons
     cmp edi, 38
     ja .buttons
-    cmp esi, 320
+    cmp esi, PW_WIDTH - 36
     jb .drag_title
-    cmp esi, 350
-    jbe .min_button
-    cmp esi, 354
-    jb .buttons
-    cmp esi, 384
+    cmp esi, PW_WIDTH - 6
     jbe .close_button
     jmp .buttons
-.min_button:
-    mov al, 201
-    ret
 .close_button:
     mov al, 202
     ret
 .drag_title:
     cmp edi, 8
     jb .buttons
-    cmp edi, 80
-    ja .buttons
     cmp esi, 8
     jb .buttons
-    cmp esi, 382
+    cmp esi, PW_WIDTH - 8
     ja .buttons
     mov al, 200
     ret
 .buttons:
-    cmp edi, 172
+    cmp esi, PW_BUTTON_X
     jb .done
-    cmp edi, 212
+    cmp esi, PW_WIDTH - PW_BUTTON_X
     ja .done
-    cmp esi, 26
+    cmp edi, PW_TOP
     jb .done
-    cmp esi, 186
-    ja .cancel
-    mov al, 180
+    cmp edi, PW_TOP + PW_ROW_HEIGHT
+    jb .reboot
+    cmp edi, PW_TOP + 2 * PW_ROW_HEIGHT
+    jb .hibernate
+    cmp edi, PW_TOP + 3 * PW_ROW_HEIGHT
+    jb .shutdown
+    cmp edi, PW_BUTTON_Y
+    jb .done
+    cmp edi, PW_BUTTON_Y + PW_BUTTON_H
+    ja .done
+    cmp esi, PW_BUTTON_X + PW_BUTTON_W
+    jbe .ok
+    cmp esi, PW_CANCEL_X
+    jb .done
+    mov al, PW_HIT_CANCEL
     ret
-.cancel:
-    cmp esi, 202
-    jb .done
-    cmp esi, 362
-    ja .done
-    mov al, 181
+.ok:
+    mov al, PW_HIT_OK
+    ret
+.reboot:
+    mov al, PW_HIT_REBOOT
+    ret
+.hibernate:
+    cmp byte [HB_ENABLED], 0
+    je .done
+    mov al, PW_HIT_HIBERNATE
+    ret
+.shutdown:
+    mov al, PW_HIT_SHUTDOWN
+    ret
 .done:
     ret
 .none:
     xor al, al
+    ret
+
+power_dialog_key:
+    cmp al, 5                          ; Ctrl+E
+    je power_cancel
+    cmp al, 27                         ; Esc
+    je power_cancel
+    cmp al, 13                         ; Enter
+    je power_confirm
+    cmp al, 0x90                       ; Up
+    je .up
+    cmp al, 0x91                       ; Down
+    je .down
+.done:
+    ret
+.up:
+    cmp byte [pw_selected], PW_SHUTDOWN
+    jne power_select_reboot
+    cmp byte [HB_ENABLED], 0
+    je power_select_reboot
+    jmp power_select_hibernate
+.down:
+    cmp byte [pw_selected], PW_REBOOT
+    jne power_select_shutdown
+    cmp byte [HB_ENABLED], 0
+    je power_select_shutdown
+    jmp power_select_hibernate
+
+power_dialog_activate:
+    cmp al, PW_HIT_CANCEL
+    je power_cancel
+    cmp al, 202                         ; X
+    je power_cancel
+    cmp al, PW_HIT_REBOOT
+    je power_select_reboot
+    cmp al, PW_HIT_SHUTDOWN
+    je power_select_shutdown
+    cmp al, PW_HIT_HIBERNATE
+    je power_select_hibernate
+    cmp al, PW_HIT_OK
+    je power_confirm
+    jmp redraw
+
+power_select_reboot:
+    mov byte [pw_selected], PW_REBOOT
+    jmp power_dialog_draw
+power_select_hibernate:
+    mov byte [pw_selected], PW_HIBERNATION
+    jmp power_dialog_draw
+power_select_shutdown:
+    mov byte [pw_selected], PW_SHUTDOWN
+    jmp power_dialog_draw
+
+power_cancel:
+    mov byte [pw_open], 0
+    mov byte [pw_down], 0
+    jmp redraw
+
+power_confirm:
+    cmp byte [pw_selected], PW_REBOOT
+    je cmd_reboot
+    cmp byte [pw_selected], PW_SHUTDOWN
+    je power_off
+    cmp byte [HB_ENABLED], 0
+    jne hibernate_save
     ret
 
 ; QEMU/Bochs legacy ACPI shutdown. Real PCs may need ACPI FADT/S5
@@ -236,20 +407,22 @@ power_off:
     mov dword [t_y], 270
     mov esi, pw_manual
     call draw_big
+    call render_flush
 .halt:
     hlt
     jmp .halt
 
-pw_x        dd 208
-pw_y        dd 218
-pw_w        dd 390
-pw_h        dd 232
-pw_file_menu db 0
+pw_x        dd (800 - PW_WIDTH) / 2
+pw_y        dd (600 - PW_HEIGHT) / 2
+pw_w        dd PW_WIDTH
+pw_h        dd PW_HEIGHT
+pw_selected db PW_SHUTDOWN
 pw_title    db "Shut Down", 0
-pw_ok       db "Ok", 0
-pw_minus    db "-", 0
+pw_labels   dd pw_reboot, pw_hibernation, pw_title
+pw_reboot   db "Reboot", 0
+pw_hibernation db "Hibernation", 0
+pw_ok       db "OK", 0
 pw_cross    db "X", 0
-pw_mini_title db "Power", 0
 pw_cancel   db "Cancel", 0
 pw_question db "Shut down computer?", 0
 pw_manual   db "You can now turn off your computer.", 0

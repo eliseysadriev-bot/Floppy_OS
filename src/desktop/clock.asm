@@ -9,6 +9,13 @@ ck_exit:
     jmp redraw
 
 ck_open:
+    push eax
+    mov al, 4
+    call app_require
+    pop eax
+    jnc .package_installed
+    ret
+.package_installed:
     mov byte [ck_menu], 0
     mov dl, 3
     call fz_top
@@ -423,8 +430,11 @@ ck_draw:
     mov ecx, 16
     mov edx, 16
     call ck_box
+    mov esi, s_ckt
+    call strlen
+    shl ecx, 4
     mov eax, [ck_w]
-    sub eax, 80
+    sub eax, ecx
     shr eax, 1
     and eax, -8
     add eax, [ck_x]

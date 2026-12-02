@@ -1,6 +1,11 @@
 ; Floppy_156: FSM3 damaged-volume warning. Only invoked by UI main loop
 ; (not boot/interrupt). Does not change disk data. Enter returns desktop.
 fs3_alert_draw:
+    call frame_begin
+    call fs3_alert_scene
+    jmp frame_end
+
+fs3_alert_scene:
     pushad
     call mclip_off
     mov dword [cw_x], 0

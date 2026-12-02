@@ -1,0 +1,64 @@
+FloFile search, sorting and Trash
+
+Implemented on 2026-12-02 after author approval of native UI previews.
+
+Search
+- Search starts inside the selected disk and includes all its live folders.
+- Names and .txt/.sec contents are matched without ASCII/CP1251 case.
+- Text is streamed through a bounded sector buffer; matches can cross sectors.
+- The query supports mouse selection, an I-beam, Ctrl+A/C/X/V, Delete,
+  Backspace, arrows, Home and End. Query edits repaint only the field.
+- Double-click opens a result using its original disk and parent ID.
+
+Sorting
+- File > Sort by selects Name, Type, Size or Modified.
+- File > Reverse order changes direction. Folders always precede files.
+- Sorting runs before the existing 32-entry directory pagination.
+- Search and Trash use a complete result array and the native scrollbar.
+
+Trash
+- A Trash card appears beside disks in FloFile, in the next available slot.
+  If all eight disk slots are occupied, Trash uses a toolbar button instead.
+- FloFile Delete recycles live user files and complete directory subtrees.
+- Protected system objects keep their existing restrictions.
+- Trash combines available physical and virtual FSM3 volumes.
+- Restore is a toolbar button and a File menu entry. Ctrl+R+Tab invokes it.
+  Ctrl+Tab still changes layout; Ctrl+R+Tab does not change it.
+- Restoration preserves the name, parent, stable slot ID and file bytes.
+  Missing/trashed parents and name conflicts block restoration.
+- File > Delete forever and Empty trash require explicit confirmation.
+- Permanent deletion is postorder and uses the existing chain checks and
+  catalog-commit-before-cluster-release behavior. Disk errors stop the action;
+  an interrupted permanent deletion can be partial, never an automatic retry.
+- Missing/unformatted drives are skipped. Damaged volumes report an error.
+- TVOS/FloTerm direct delete commands retain their existing behavior.
+
+FSM3 metadata
+- Directory record +25 bit 0 marks a recoverable Trash root.
+- +36 stores its deletion timestamp in the existing packed date format.
+- Names, kinds, parents and FAT chains are unchanged while in Trash.
+- Children remain linked to the marked directory; live listings and searches
+  exclude marked roots and their descendants. Stale parent IDs cannot be
+  used by normal readers/writers to enter a recycled subtree.
+- Other flag values and marked virtual extents remain invalid. Existing
+  catalog, parent/cycle, exact chain and cross-link checks remain enabled.
+- Old builds rejecting nonzero flags cannot read a volume containing Trash
+  roots. Restore/clear Trash with this build before using such an old build.
+- Setup skips recycled roots and their descendants when copying live files.
+
+Memory and ABI
+- Scratch catalog 0x280000..0x28FFFF, result records 0x290000..0x2CFFFF,
+  purge map/path/stream 0x2D0000..0x2D223F. These do not overlap retained
+  editor content, fill stack, installation scratch or the render buffers.
+- Kernel and FloFile remain 256 and 48 sectors. KAPI/FAPI entries are append-only.
+- Runtime images are updated by replacing only their boot/module prefix;
+  filesystem, settings and user data after that prefix are preserved.
+
+Validation
+NASM builds and native QEMU tests passed for recursive name/content search,
+cross-sector and case-insensitive matches, all sort keys/directions, full
+catalog pagination, deep folder results and Back, query clipboard/selection,
+button release/cancel, hotkey/layout coexistence, scrollbar/wheel/hand pointer,
+restore collisions, empty and multi-sector files, recursive permanent deletion,
+Trash persistence across reboot, combined physical/virtual Trash, Russian layout
+and rejection of malformed flags. Test images and fixtures are disposable.

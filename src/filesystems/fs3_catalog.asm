@@ -2,9 +2,9 @@
 ; Catalog: 128 sectors, eight 64-byte slots per sector = 1024 slots.
 ; v1 slot layout (reserved for a later patch that implements writers):
 ; +0..15 zero-terminated name, +16 dd file length, +20 dd first cluster,
-; +24 db kind (0 free, 1 file, 2 directory), +25 flags (reserved),
+; +24 db kind (0 free, 1 file, 2 directory, 3 virtual extent), +25 flags,
 ; +26 dw parent slot ID (0 root, 1..1024), rest reserved.
-; This reader NEVER writes to the disk and NEVER enables FSM2 writers.
+; Virtual extents store their sector count and start cluster at +16/+20.
 ;
 ; fs3_dir_read: eax=entry index (0..1023), returns edi=slot in DIR_BUF,
 ; CF=0 on success. Works only after a successful FSM3 mount.
@@ -101,15 +101,15 @@ fs3_catalog_count:
     mov al, [edi + 24]
     test al, al
     jz .free
-    cmp al, 2
+    cmp al, FS3_VDISK_KIND
     ja .bad
     cmp byte [edi], 0               ; occupied entries must be named
     je .bad
-    ; Names must have a NUL within the first 15 bytes (max 14 chars).
+    ; Names must have a NUL within the 16-byte name (max 15 chars).
     ; Otherwise the listing and name comparison may run into metadata.
     push ecx
     push edi
-    mov ecx, 15
+    mov ecx, 16
     xor eax, eax
     cld
     repne scasb
@@ -118,10 +118,12 @@ fs3_catalog_count:
     jne .bad
     cmp word [edi + 26], 1024
     ja .bad
-    cmp byte [edi + 25], 0          ; flags not defined yet
-    jne .bad
+    cmp byte [edi + 25], 1          ; bit 0: recoverable trash root
+    ja .bad
     ; AL is zeroed for REPNE SCASB above (NUL name terminator).
     ; Re-read the record kind, otherwise files are mistaken for folders.
+    cmp byte [edi + 24], FS3_VDISK_KIND
+    je .extent
     cmp byte [edi + 24], 1
     jne .directory
     cmp dword [edi + 16], 4194304
@@ -147,6 +149,23 @@ fs3_catalog_count:
     ; Chain length can be valid while another file points at the same
     ; clusters. Reject sharing before permitting any writes/deletes.
     call fs3_check_chain_unique
+    jc .bad
+    jmp .occupied
+.extent:
+    cmp byte [edi + 25], 0
+    jne .bad
+    cmp dword [cur_size], 0
+    jne .bad
+    cmp word [edi + 26], 0
+    jne .bad
+    mov al, [edi]
+    cmp al, 'A'
+    jb .bad
+    cmp al, 'Z'
+    ja .bad
+    cmp byte [edi + 1], 0
+    jne .bad
+    call fs3_check_extent
     jc .bad
     jmp .occupied
 .directory:
@@ -334,19 +353,59 @@ fs3_check_chain_unique:
     stc
     ret
 
-; Keep the 8192-byte scratch bitmap in unused low RAM at 0x51000..0x52FFF.
-; The boot process first relocates FloCalendar from 0x50000..0x51FFF to
-; 0x54000..0x55FFF, so catalog checks can then reuse this space safely.
-; This avoids enlarging the fixed-size kernel image or boot-menu layout.
-; Only used by fs3_catalog_count; cleared on every invocation.
-fs3_cluster_bitmap equ 0x51000
-align 4
+; Separate scratch area after FloCalendar (0x54000..0x55FFF).
+fs3_cluster_bitmap equ 0x56000
+
+; Validate virtual extent bounds, reservation markers and shared clusters.
+fs3_check_extent:
+    pushad
+    mov ecx, [edi + 16]
+    cmp ecx, 360
+    jb .bad
+    cmp ecx, FS3_VDISK_MAX_SECTORS
+    ja .bad
+    mov ebp, [edi + 20]
+    test ebp, ebp
+    jz .bad
+    mov edx, ebp
+    add edx, ecx
+    jc .bad
+    cmp edx, [fs_nclus]
+    ja .bad
+    mov ebx, FAT_BUF
+    mov esi, -1
+.loop:
+    mov eax, ebp
+    shr eax, 7
+    cmp eax, esi
+    je .cached
+    mov esi, eax
+    add eax, [fs_fat]
+    call lba_read
+    jc .bad
+.cached:
+    mov eax, ebp
+    and eax, 127
+    cmp dword [FAT_BUF + eax * 4], FS3_EXTENT
+    jne .bad
+    bts dword [fs3_cluster_bitmap], ebp
+    jc .bad
+    inc ebp
+    dec ecx
+    jnz .loop
+    popad
+    clc
+    ret
+.bad:
+    popad
+    stc
+    ret
 fs3_dir_bitmap times 128 db 0
 fs3_count_result dd 0
 
 
 ; FSM3 paged listing of the current directory (16-bit parent ID).
-; Called ONLY when fs_setdisk refused FSM3 (fs_ok remains 0).
+; Called after mounting an FSM3 volume.
 ; Output: lst_n names (maximum 32), 16-byte legacy display records.
 ; No writing, no folder traversal, no file read, no legacy IDs.
 ; FS3 full validation is performed first; a corrupt catalog stays blocked.
@@ -354,10 +413,9 @@ fs3_preview_root:
     pushad
     cmp byte [fs_state], 3
     jne .fail
-    call fs3_catalog_count
+    call fs3o_guard
     jc .fail
     ; fs_par comes from FloFile only for FSM3 preview (0..31 pages).
-    ; Legacy FSM2 operations never reach this routine.
     movzx eax, byte [fs_par]
     cmp eax, 31
     ja .fail
@@ -382,9 +440,15 @@ fs3_preview_root:
     mov al, [ebx + 24]
     test al, al
     jz .nextentry
-    mov ax, [fs3_folder_id]
-    cmp word [ebx + 26], ax       ; filter by current FSM3 parent
+    cmp al, FS3_VDISK_KIND
+    je .nextentry
+    cmp byte [ebx + 25], 0
     jne .nextentry
+    mov ax, [fs3_folder_id]
+    cmp word [ebx + 26], ax
+    jne .nextentry
+    call fs3_list_match
+    jc .nextentry
     cmp dword [fs3_preview_skip], 0
     je .include
     dec dword [fs3_preview_skip]
@@ -402,7 +466,7 @@ fs3_preview_root:
     mov ecx, 4
     rep stosd
     pop edi
-    mov ecx, 14                   ; 14 visible characters + NUL
+    mov ecx, 15                   ; 15 visible characters + NUL
     mov edx, edi
     mov edi, ebx
 .copy:
@@ -416,7 +480,6 @@ fs3_preview_root:
 .copied:
     movzx eax, byte [lst_n]
     ; Entry identity is catalog slot+1 (1..1024), split over two arrays.
-    ; Do not squeeze FSM3 identifiers into the legacy FSM2 byte ID.
     mov edx, esi
     shl edx, 3
     add edx, ebp
@@ -446,9 +509,56 @@ fs3_preview_root:
     ret
 .fail:
     mov byte [lst_n], 0
-    mov byte [lst_st], 3
+    mov byte [lst_st], 5
     popad
     ret
 
 ; Ephemeral counter for paginated read-only FSM3 root listing.
 fs3_preview_skip dd 0
+
+; Match regular files against the extension categories used by each dialog.
+fs3_list_match:
+    cmp byte [ebx + 24], 2
+    je .yes
+    mov edx, [lst_ext]
+    test edx, edx
+    jz .yes
+    xor ecx, ecx
+.len:
+    cmp byte [ebx + ecx], 0
+    je .end
+    inc ecx
+    cmp ecx, 16
+    jb .len
+    jmp .no
+.end:
+    cmp ecx, 5
+    jb .no
+    mov eax, [ebx + ecx - 4]
+    or eax, 0x20202000
+    cmp edx, 2
+    je .text
+    cmp edx, 1
+    jne .extension
+    cmp eax, 0x6167732E
+    je .yes
+    cmp eax, 0x6663702E
+    je .yes
+    cmp eax, 0x7478742E
+    je .yes
+    jmp .no
+.text:
+    cmp eax, 0x7478742E
+    je .yes
+    cmp eax, 0x6365732E
+    je .yes
+    jmp .no
+.extension:
+    cmp eax, edx
+    je .yes
+.no:
+    stc
+    ret
+.yes:
+    clc
+    ret

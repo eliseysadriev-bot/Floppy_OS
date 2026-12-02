@@ -23,6 +23,7 @@ wm_file:
     mov ecx, 80
     mov edx, 34
     call wm_box
+    call ui_button_rect
     mov dword [r_c], C_WHITE
     test edi, edi
     jnz .t
@@ -63,6 +64,8 @@ wm_menu:
     mov ecx, 228
     mov edx, 40
     call wm_box
+    xor edi, edi
+    call ui_button_rect
     mov dword [r_c], C_BLACK
     mov eax, [wm_x]
     add eax, 12

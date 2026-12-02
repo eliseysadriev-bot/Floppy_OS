@@ -21,13 +21,13 @@ wl_check:
     movzx eax, byte [sys_dsk]
     call fs_setdisk
     jc .show
-    mov byte [fs_par], 0
+    mov dword [fs3_folder_id], 0
     mov esi, si_flopsys
     call dir_find
     jc .show
     call dir_last_id
-    mov [fs_par], al
-    mov [wl_rootid], al
+    mov [fs3_folder_id], eax
+    mov [wl_rootid], ax
     ; Legacy location #1: FLOPSYS/welcome, read only.
     mov esi, wl_fn
     call dir_find
@@ -37,7 +37,7 @@ wl_check:
     call dir_find
     jc .show
     call dir_last_id
-    mov [fs_par], al
+    mov [fs3_folder_id], eax
     mov esi, wl_fn
     call dir_find
     jc .show
@@ -54,7 +54,7 @@ wl_check:
     mov byte [wl_chk], 0
     mov byte [d2_wl], 1
 .done:
-    mov byte [fs_par], 0
+    mov dword [fs3_folder_id], 0
     popad
     ret
 
@@ -66,6 +66,7 @@ wl_ok:
     call st_save
 .close:
     mov byte [d2_wl], 0
+    call tv_boot
     jmp redraw
 
 ; Что под мышью: 25 - OK, 26 - галочка и её надпись
@@ -125,6 +126,11 @@ wl_key:
 .r: ret
 
 wl_draw:
+    call frame_begin
+    call wl_draw_scene
+    jmp frame_end
+
+wl_draw_scene:
     pushad
     xor eax, eax
     mov [cw_x], eax
@@ -214,7 +220,7 @@ wl_logo:
     popad
     ret
 
-wl_rootid db 0
+wl_rootid dw 0
 wl_dn   db "flowin", 0   ; legacy preference read only
 wl_fn   db "welcome", 0
 wl_t1   db "Welcome to Floppy 1.1", 0

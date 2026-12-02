@@ -14,3 +14,5 @@ IAPI itge_export
 IAPI itge_insert_file
 IAPI it_save
 IAPI it_ep_go
+
+IAPI itge_wheel

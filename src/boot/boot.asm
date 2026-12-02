@@ -1,6 +1,7 @@
 ; Floppy 32: загрузчик. Читает ядро, включает режим 800x600, переходит в 32-битный защищённый режим
 org 0x7C00
 bits 16
+%include "src/include/kconst.inc"
 KSEC equ 256                    ; сколько секторов ядра читаем
 
 start:
@@ -63,7 +64,27 @@ start:
     jnc .memory
     xor ax, ax
 .memory:
-    mov [0x504], ax
+    mov [BOOT_EXT_KB], ax
+    mov word [BOOT_RAM_TAG], 0
+    xor cx, cx
+    xor dx, dx
+    mov ax, 0xE801
+    int 0x15
+    jc .font
+    test cx, cx
+    jnz .ram_size
+    mov cx, ax
+    mov dx, bx
+.ram_size:
+    test cx, cx
+    jz .font
+    movzx eax, dx
+    shl eax, 6                         ; 64 KiB blocks above 16 MiB
+    movzx ecx, cx                      ; KiB between 1 and 16 MiB
+    lea eax, [eax + ecx + 1024]
+    mov [BOOT_RAM_KB], eax
+    mov word [BOOT_RAM_TAG], BOOT_RAM_VALID
+.font:
     mov ax, 0x1130              ; где в памяти лежит шрифт 8x16 (пока BIOS ещё работает)
     mov bh, 6
     int 0x10

@@ -7,6 +7,13 @@ BO_BG  equ C_GRAY                          ; цвет фона игры
 BO_TOL equ 30                           ; допуск в сотых секунды
 
 boil_open:
+    push eax
+    mov al, 9
+    call app_require
+    pop eax
+    jnc .package_installed
+    ret
+.package_installed:
     cmp byte [d2_boil], 0
     jne .r
     mov al, 4
@@ -285,7 +292,7 @@ bo_enter:
     xor eax, eax
     call fs_setdisk
     jc .f
-    mov byte [fs_par], 0
+    mov dword [fs3_folder_id], 0
     mov ebx, bo_path
 .l: mov esi, [ebx]
     test esi, esi
@@ -293,7 +300,7 @@ bo_enter:
     call dir_find
     jc .f
     call dir_last_id
-    mov [fs_par], al
+    mov [fs3_folder_id], eax
     add ebx, 4
     jmp .l
 .ok:pop esi
@@ -324,7 +331,7 @@ bo_load:
     inc esi
     jmp .d
 .e: mov [bo_rec], ebx
-.r: mov byte [fs_par], 0
+.r: mov dword [fs3_folder_id], 0
     popad
     ret
 
@@ -340,7 +347,7 @@ bo_save:
     sub ecx, DATA_BUF
     mov esi, s_recname
     call file_write
-.r: mov byte [fs_par], 0
+.r: mov dword [fs3_folder_id], 0
     popad
     ret
 
@@ -658,7 +665,7 @@ s_flopsys db "flopsys", 0
 s_games   db "games", 0
 s_boil    db "boil", 0
 s_recname db "record.txt", 0
-s_title   db "FloBoil", 0
+s_title   db "boil", 0
 s_file    db "File", 0
 s_exit    db "Exit", 0
 s_k_e     db "Ctrl + E", 0

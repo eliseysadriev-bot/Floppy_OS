@@ -1,12 +1,9 @@
 ; Floppy_152 folders: FSM3 operations in root and nested folders.
-; Only virtual volumes, no legacy FSM2 directory writes.
 ; All public entries return CF on failure and preserve caller registers.
 ;
 fs3o_guard:
     cmp byte [fs_state], 3
     jne .bad
-    cmp dword [cur_size], 0
-    je .bad
     call fs3_catalog_count
     jc .bad
     ; A nonroot parent must name an existing directory slot.
@@ -20,19 +17,21 @@ fs3o_guard:
     jc .bad
     cmp byte [edi + 24], 2
     jne .bad
+    call fs3_tools_visible
+    jc .bad
 .valid:
     clc
     ret
 .bad: stc
     ret
 
-; Validate a zero-terminated name of 1..14 chars, input ESI.
+; Validate a zero-terminated name of 1..15 chars, input ESI.
 fs3o_namecheck:
     push eax
     push ecx
     xor ecx, ecx
 .loop:
-    cmp ecx, 15
+    cmp ecx, 16
     jae .bad
     mov al, [esi+ecx]
     test al, al
@@ -59,7 +58,7 @@ fs3o_namecheck:
 ; Write a validated NUL-terminated FSM3 filename into the 16-byte name
 ; field. Never copy bytes beyond the source's terminating NUL. Fill the
 ; unused destination bytes with zero, as the catalog requires. A name is
-; at most 14 chars; caller checked it with fs3o_namecheck.
+; at most 15 chars; caller checked it with fs3o_namecheck.
 ; Input ESI=name, EDI=16-byte directory name field; advances ESI/EDI.
 ; Preserves EAX and ECX.
 fs3o_name_store:
@@ -94,13 +93,17 @@ fs3o_find:
     jc .io_error
     cmp byte [edi+24], 0
     je .next
+    cmp byte [edi+24], FS3_VDISK_KIND
+    je .next
+    cmp byte [edi+25], 0
+    jne .next
     mov ax, [fs3_folder_id]
     cmp word [edi+26], ax
     jne .next
     mov esi, [fs3o_name]
     xor edx, edx
 .cmp:
-    cmp edx, 15
+    cmp edx, 16
     jae .next
     mov al, [esi+edx]
     cmp al, [edi+edx]
@@ -198,6 +201,9 @@ fs3o_create:
     mov byte [edi+25], 0
     mov ax, [fs3_folder_id]
     mov word [edi+26], ax
+    call fs_now
+    mov [edi + 28], eax
+    mov [edi + 32], eax
     mov eax, [fs3o_slot]
     call fs3o_commit
     jc .bad
@@ -208,13 +214,6 @@ fs3o_create:
     popad
     stc
     ret
-
-; Existing file: old bounded writer. New file: only empty files for now.
-fs3_write_root:
-    test ecx, ecx
-    jnz fs3_file_write_small
-    mov dl, 1
-    jmp fs3o_create
 
 fs3_mkdir_root:
     mov dl, 2
@@ -269,6 +268,7 @@ fs3_delete_root:
     mov esi, [fs3o_old]
     call fs3o_find
     jc .bad
+ .loaded:
     mov [fs3o_slot], eax
     cmp byte [edi+24], 2
     je .folder
