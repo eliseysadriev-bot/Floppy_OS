@@ -1,178 +1,187 @@
-Floppy OS architectural decisions and project history
+Floppy OS architectural decisions and project history
+
+Recorded on 2026-11-28
+
+Purpose
+
+This file preserves the author's explanations of names, ideas and design
+decisions, together with implementation details checked against the source.
+It records the reasons for decisions so they remain understandable as the
+project grows. Unknown origins are marked explicitly.
+
+Project history
+
+The author began learning Java, later stopped programming, and returned to
+building things after watching a video about a computer made in Minecraft.
+Attempts to build a computer in Minecraft led to an interest in operating
+systems and assembly language.
+
+The author developed Xanex OS with help from AI and learned more about
+assembly and computers during that work. Xanex OS had graphics and became
+fairly popular according to the author.
+
+A later project was named CoralOS and eventually renamed Floppy OS. The
+author stopped developing Xanex OS because working on Floppy OS brought
+more enjoyment.
+
+CoralOS
+
+CoralOS was the first name that came to the author's mind. The author chose
+it without spending time developing a particular meaning for the name.
+
+Floppy OS and its visual style
+
+The author likes floppy disks and considers them beautiful. The name
+Floppy OS expresses the intention to make an operating system as beautiful
+as a floppy disk.
+
+The floppy disk inspired both the project name and the visual style.
+The interface uses pixel graphics, clear outlines, sharp shadows and a
+main palette of black, white, gray and blue. The graphics and document
+editors provide access to all 16 colors.
+
+FSM and its generations
+
+FSM means Files System Manager.
+
+FSM1, FSM2 and FSM3 are successive generations of the project's own file
+system. The author developed new generations to move the operating system
+forward, expand its capabilities and make it bigger and better.
+
+The custom file system originated during CoralOS development. The initial
+reason was to simplify implementation and avoid the complexity of building
+support for a file system such as FAT12. It later grew substantially.
+
+The current implementation uses FSM3 for the main and virtual volumes,
+including files, nested directories and streamed file operations.
+
+ITGE
+
+ITGE means Interactive Text and Graphics Editor.
+
+The author invented the name ITGE. During the discussion, Input and Improved
+were considered as possible meanings of I. The author selected Interactive
+as the final meaning on 2026-11-28.
+
+An older source comment says Improved Text Graphics Editor. That comment
+reflects an earlier description. Interactive Text and Graphics Editor is
+the agreed expansion to use in future documentation.
+
+FloItge combines formatted text and pictures in documents with pages.
+Earlier versions treated text and pictures as separate movable objects.
+Later development introduced text entry and page layout closer to a word
+processor, while retaining freely positioned pictures.
+
+File formats and tools
+
+PCF means Pixels Color Format.
+
+The exact expansion of SGA is currently forgotten. The author remembers
+a connection with graphics. Its full original meaning remains unresolved.
+The current FloItge document format uses the .sga extension and the SGA2
+signature and stores text formatting and pictures.
+
+Aqe was named by taking the word aque and removing the letter u.
+
+FloOsu was proposed as Operation System Update. Its intended purpose is
+operating system updates. It is a planned application.
+
+Drive letters
+
+C was chosen after the Windows convention for the system drive.
+
+O means Other. The idea for this drive letter first appeared while the
+author was making concepts for Xanex OS.
+
+I means Input.
+
+Removing the sliding task panel
+
+The author removed the sliding task panel because it did not fit the
+operating system's overall theme.
+
+The earlier panel designs remain part of the project's development
+history. Their artwork is preserved in assets/taskbar_icons for possible
+future use.
+
+Version 2.0
+
+The author chose 2.0 as the next major version after 1.0. Many new ideas
+had accumulated and became the reason to continue with a large update.
+
+Version labels in commands and interface text are to be changed at the
+final stage of preparing the release.
+
+Technical structure
+
+Floppy OS is written in NASM assembly. Its 16-bit bootloader loads the
+kernel and application modules, sets up 800 by 600 graphics with 16 colors,
+and enters 32-bit protected mode.
+
+Source files are organized into boot, kernel, filesystems, desktop, apps
+and shared include directories.
+
+Separately assembled .sys modules call kernel functions through fixed
+jump tables. New API entries are appended to preserve the addresses used
+by existing module callers.
+
+Rendering during scrolling
+
+FloItge assembles the document view in RAM and compares it with the
+previously displayed image before updating VGA output. This reduces the
+visible intermediate drawing that causes flicker.
+
+After the author compared FloItge with FloText, buffered updates were
+introduced into the shared scrollbar redraw path. This allows affected
+windows to assemble an update in RAM before displaying it.
+
+Interface decisions
+
+The author requests discussion before adding new features.
+
+Toolbar icons in FloItge reuse the formatting icons from its text context
+menu to keep their appearance consistent.
+
+Russian font changes are selected by the author from visual alternatives.
+The agreed lowercase ы and ю use variant A1. The agreed lowercase м uses
+variant A. Uppercase Ф and lowercase ф have thicker side strokes.
+
+System text files inside the operating system are written in English.
+This architectural history is also written in English at the author's
+explicit request.
+
+Working project and backup
+
+The main working project is C:/Floppy_OS/Floppy_2.0.
+Changes must reach its source files and the current runnable image.
+The backup folder Floppy_2.0_резервная_копия is kept at the latest working
+version.
+
+Builds are checked in QEMU. If verification reveals a failure, the failure
+is investigated and corrected before the change is considered complete.
+
+Future entries
+
+For each new decision, record the problem, the origin of the idea, the
+chosen approach, the author's reason, alternatives discussed and the date
+when known. Record implementation status when it has been checked.
+Reasons that have not been established should remain marked as unknown.
 
-Recorded on 2026-11-28
+FloFile search and Trash (2026-12-02)
 
-Purpose
-
-This file preserves the author's explanations of names, ideas and design
-decisions, together with implementation details checked against the source.
-It records the reasons for decisions so they remain understandable as the
-project grows. Unknown origins are marked explicitly.
-
-Project history
-
-The author began learning Java, later stopped programming, and returned to
-building things after watching a video about a computer made in Minecraft.
-Attempts to build a computer in Minecraft led to an interest in operating
-systems and assembly language.
-
-The author developed Xanex OS with help from AI and learned more about
-assembly and computers during that work. Xanex OS had graphics and became
-fairly popular according to the author.
-
-A later project was named CoralOS and eventually renamed Floppy OS. The
-author stopped developing Xanex OS because working on Floppy OS brought
-more enjoyment.
-
-CoralOS
-
-CoralOS was the first name that came to the author's mind. The author chose
-it without spending time developing a particular meaning for the name.
-
-Floppy OS and its visual style
-
-The author likes floppy disks and considers them beautiful. The name
-Floppy OS expresses the intention to make an operating system as beautiful
-as a floppy disk.
-
-The floppy disk inspired both the project name and the visual style.
-The interface uses pixel graphics, clear outlines, sharp shadows and a
-main palette of black, white, gray and blue. The graphics and document
-editors provide access to all 16 colors.
-
-FSM and its generations
-
-FSM means Files System Manager.
-
-FSM1, FSM2 and FSM3 are successive generations of the project's own file
-system. The author developed new generations to move the operating system
-forward, expand its capabilities and make it bigger and better.
-
-The custom file system originated during CoralOS development. The initial
-reason was to simplify implementation and avoid the complexity of building
-support for a file system such as FAT12. It later grew substantially.
-
-The current implementation uses FSM3 for the main and virtual volumes,
-including files, nested directories and streamed file operations.
-
-ITGE
-
-ITGE means Interactive Text and Graphics Editor.
-
-The author invented the name ITGE. During the discussion, Input and Improved
-were considered as possible meanings of I. The author selected Interactive
-as the final meaning on 2026-11-28.
-
-An older source comment says Improved Text Graphics Editor. That comment
-reflects an earlier description. Interactive Text and Graphics Editor is
-the agreed expansion to use in future documentation.
-
-FloItge combines formatted text and pictures in documents with pages.
-Earlier versions treated text and pictures as separate movable objects.
-Later development introduced text entry and page layout closer to a word
-processor, while retaining freely positioned pictures.
-
-File formats and tools
-
-PCF means Pixels Color Format.
-
-The exact expansion of SGA is currently forgotten. The author remembers
-a connection with graphics. Its full original meaning remains unresolved.
-The current FloItge document format uses the .sga extension and the SGA2
-signature and stores text formatting and pictures.
-
-Aqe was named by taking the word aque and removing the letter u.
-
-FloOsu was proposed as Operation System Update. Its intended purpose is
-operating system updates. It is a planned application.
-
-Drive letters
-
-C was chosen after the Windows convention for the system drive.
-
-O means Other. The idea for this drive letter first appeared while the
-author was making concepts for Xanex OS.
-
-I means Input.
-
-Removing the sliding task panel
-
-The author removed the sliding task panel because it did not fit the
-operating system's overall theme.
-
-The earlier panel designs remain part of the project's development
-history. Their artwork is preserved in assets/taskbar_icons for possible
-future use.
-
-Version 2.0
-
-The author chose 2.0 as the next major version after 1.0. Many new ideas
-had accumulated and became the reason to continue with a large update.
-
-Version labels in commands and interface text are to be changed at the
-final stage of preparing the release.
-
-Technical structure
-
-Floppy OS is written in NASM assembly. Its 16-bit bootloader loads the
-kernel and application modules, sets up 800 by 600 graphics with 16 colors,
-and enters 32-bit protected mode.
-
-Source files are organized into boot, kernel, filesystems, desktop, apps
-and shared include directories.
-
-Separately assembled .sys modules call kernel functions through fixed
-jump tables. New API entries are appended to preserve the addresses used
-by existing module callers.
-
-Rendering during scrolling
-
-FloItge assembles the document view in RAM and compares it with the
-previously displayed image before updating VGA output. This reduces the
-visible intermediate drawing that causes flicker.
-
-After the author compared FloItge with FloText, buffered updates were
-introduced into the shared scrollbar redraw path. This allows affected
-windows to assemble an update in RAM before displaying it.
-
-Interface decisions
-
-The author requests discussion before adding new features.
-
-Toolbar icons in FloItge reuse the formatting icons from its text context
-menu to keep their appearance consistent.
-
-Russian font changes are selected by the author from visual alternatives.
-The agreed lowercase ы and ю use variant A1. The agreed lowercase м uses
-variant A. Uppercase Ф and lowercase ф have thicker side strokes.
-
-System text files inside the operating system are written in English.
-This architectural history is also written in English at the author's
-explicit request.
-
-Working project and backup
-
-The main working project is C:/Floppy_OS/Floppy_2.0.
-Changes must reach its source files and the current runnable image.
-The backup folder Floppy_2.0_резервная_копия is kept at the latest working
-version.
-
-Builds are checked in QEMU. If verification reveals a failure, the failure
-is investigated and corrected before the change is considered complete.
-
-Future entries
-
-For each new decision, record the problem, the origin of the idea, the
-chosen approach, the author's reason, alternatives discussed and the date
-when known. Record implementation status when it has been checked.
-Reasons that have not been established should remain marked as unknown.
+The author approved search across the selected disk, names and text contents,
+folder-first sorting by name/type/size/modified date, and a Trash entry beside
+disks. Restore remains both a toolbar button and a File menu action, with
+Ctrl+R+Tab chosen by the author. The native FloFile list is reused instead of
+a separate table-heavy layout. Recycled subtrees keep stable catalog IDs and
+original parent links; a reserved FSM3 flag hides the root until restoration
+or explicit permanent deletion. This avoids copying file data when recycling.
 
-FloFile search and Trash (2026-12-02)
+Trash interface revision (2026-12-02)
 
-The author approved search across the selected disk, names and text contents,
-folder-first sorting by name/type/size/modified date, and a Trash entry beside
-disks. Restore remains both a toolbar button and a File menu action, with
-Ctrl+R+Tab chosen by the author. The native FloFile list is reused instead of
-a separate table-heavy layout. Recycled subtrees keep stable catalog IDs and
-original parent links; a reserved FSM3 flag hides the root until restoration
-or explicit permanent deletion. This avoids copying file data when recycling.
+The author moved Restore and individual permanent deletion from the File menu
+to a file context menu. Restore remains available on the toolbar and through
+Ctrl+R+Tab. Empty trash appears next to Help, in File and on blank-space
+right-click. Destructive confirmations reuse the native System window frame,
+File row, font and Cancel/OK buttons, instead of appearing as menu rows.
+Context press feedback changes the menu row only, never the filename border.

@@ -199,6 +199,15 @@ keys:
     call cursor_show
     jmp .l
 .fs3_alert_not_active:
+    cmp byte [d2_files], 0
+    je .no_file_modal_key
+    cmp byte [fx_modal], 0
+    je .no_file_modal_key
+    call cursor_hide
+    call files_key
+    call cursor_show
+    jmp .l
+.no_file_modal_key:
     cmp byte [d2_egg], 0
     je .ne2
     call cursor_hide
@@ -2846,6 +2855,13 @@ hit:
     mov byte [t_own], 0
     mov byte [fz_hown], 0
     xor al, al
+    cmp byte [d2_files], 0
+    je .no_file_question
+    cmp byte [fx_modal], 0
+    je .no_file_question
+    call files_hit
+    jmp .ret
+.no_file_question:
     cmp byte [d2_ist], 0                ; идёт установка: мышь ничего не нажимает
     jne .ret
     cmp byte [d2_egg], 0                ; пасхалка на весь экран: мышь ничего не нажимает
@@ -3269,6 +3285,11 @@ mouse_event:
     jne .power_modal_cursor
     cmp byte [d2_err], 0
     jne .power_modal_cursor
+    cmp byte [d2_files], 0
+    je .no_file_modal_find
+    cmp byte [fx_modal], 0
+    jne .power_modal_cursor
+.no_file_modal_find:
     call mn_find
     jmp .after_mn_find
 .power_modal_cursor:
@@ -4236,7 +4257,7 @@ mouse_event:
     je .file_capture
     cmp al, 60
     jb .file_new_buttons
-    cmp al, 73
+    cmp al, 76
     jbe .file_capture
 .file_new_buttons:
     cmp al, 180

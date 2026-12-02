@@ -470,6 +470,8 @@ fx_protected:
 
 ; Trash selected normal list entry, or restore a selected trash root.
 fx_recycle:
+    mov byte [d2_ctx], 0
+    mov byte [fx_context], 0
     movzx edx, byte [ctx_i]
     movzx eax, byte [fl_ids+edx]
     movzx ecx, byte [fl_ids_hi+edx]
@@ -492,6 +494,8 @@ fx_recycle:
     call files_list
     jmp redraw
 fx_restore:
+    mov byte [fx_context], 0
+    mov byte [fx_menu], 0
     call fx_selection
     jc .ret
     mov al, [edi+28]

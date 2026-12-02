@@ -1907,6 +1907,16 @@ it_overlays:
     mov dword [r_c], C_BLACK
     mov esi, [ebx + ebp * 4]
     call draw_big
+    mov eax, [it_rmx]
+    add eax, 2
+    mov [r_x], eax
+    mov eax, [mi_y]
+    add eax, 2
+    mov [r_y], eax
+    mov dword [r_w], RMW-4
+    mov dword [r_h], RMH-4
+    xor edi, edi
+    call ui_button_rect
     inc ebp
     cmp ebp, [it_rmn]
     jb .ri

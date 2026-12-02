@@ -552,9 +552,21 @@ dlg_draw:
     pop dword [cw_y]
 .e: cmp byte [dl_ctx], 0
     je .ex
-    WRECTV dl_cxb, dl_cyb, 112, 80, C_BLACK
-    WRECTV dl_cx, dl_cy, 112, 80, C_BLACK
-    WRECTV dl_cx2, dl_cy2, 108, 76, C_WHITE
+    mov eax, [dl_cxb]
+    mov ebx, [dl_cyb]
+    mov ecx, [dl_ctx_w]
+    mov edx, 80
+    mov dword [r_c], C_BLACK
+    call dl_context_box
+    mov eax, [dl_cx]
+    mov ebx, [dl_cy]
+    call dl_context_box
+    mov eax, [dl_cx2]
+    mov ebx, [dl_cy2]
+    sub ecx, 4
+    mov edx, 76
+    mov dword [r_c], C_WHITE
+    call dl_context_box
     mov dword [r_c], C_BLACK
     mov eax, [dl_cx]
     add eax, [cw_x]
@@ -569,6 +581,22 @@ dlg_draw:
     add dword [t_y], 40
     mov esi, s_dl_del
     call draw_big
+    mov eax, [cw_x]
+    add eax, [dl_cx]
+    add eax, 2
+    mov [r_x], eax
+    mov eax, [cw_y]
+    add eax, [dl_cy]
+    add eax, 2
+    mov [r_y], eax
+    mov eax, [dl_ctx_w]
+    sub eax, 4
+    mov [r_w], eax
+    mov dword [r_h], 36
+    xor edi, edi
+    call ui_button_rect
+    add dword [r_y], 40
+    call ui_button_rect
 .ex:
     popad
     ret
@@ -1311,7 +1339,9 @@ dlg_hit:
 .nc:cmp byte [dl_ctx], 0               ; открыто меню Rename / Delete
     je .nctx
     mov ecx, [dl_cx]
-    lea eax, [ecx + 111]
+    mov eax, ecx
+    add eax, [dl_ctx_w]
+    dec eax
     mov edx, [dl_cy]
     lea ebx, [edx + 39]
     HITR ecx, eax, edx, ebx, 55
@@ -1644,10 +1674,12 @@ dlg_rclick:
     call dlg_press                      ; выбирает файл
     cmp byte [dl_sel], 0xFF
     je .r
+    call dl_context_width
     mov eax, [m_x]
     sub eax, [qx0]
     mov ebx, [dlg_w]
-    sub ebx, 116
+    sub ebx, [dl_ctx_w]
+    sub ebx, 4
     cmp eax, ebx
     jbe .x
     mov eax, ebx
@@ -1804,3 +1836,37 @@ s_disks     db "C", 0, "O", 0, "I", 0
 dl_conf_minus db "-", 0
 dl_conf_close db "X", 0
 dl_conf_mini_label db "Replace", 0
+
+; Keep translated context labels inside the same animated/hit rectangle.
+dl_context_box:
+    pushad
+    add eax, [cw_x]
+    add ebx, [cw_y]
+    mov [r_x], eax
+    mov [r_y], ebx
+    mov [r_w], ecx
+    mov [r_h], edx
+    call fill_rect
+    popad
+    ret
+dl_context_width:
+    pushad
+    mov dword [dl_ctx_w], 112
+    mov esi, s_dl_ren
+    call strlen
+    shl ecx, 4
+    add ecx, 16
+    cmp ecx, [dl_ctx_w]
+    jbe .delete
+    mov [dl_ctx_w], ecx
+.delete:
+    mov esi, s_dl_del
+    call strlen
+    shl ecx, 4
+    add ecx, 16
+    cmp ecx, [dl_ctx_w]
+    jbe .done
+    mov [dl_ctx_w], ecx
+.done:popad
+    ret
+dl_ctx_w dd 112

@@ -2246,6 +2246,12 @@ paint_open_named:
     mov esi, fn_buf
     call file_read
     jc .out
+    test eax, eax
+    jnz .nonempty
+    ; Empty PCF documents created by older builds open as a blank canvas.
+    call paint_blank_pcf
+    mov eax, ecx
+.nonempty:
     cmp eax, 16
     jb .out
     cmp dword [DATA_BUF], 0x31464350
@@ -2331,9 +2337,11 @@ is_pcf:
     inc ecx
     cmp ecx, 15
     jb .l
-.e: cmp ecx, 5
+.e: cmp ecx, 4
     jb .n
-    cmp dword [esi + ecx - 4], 0x6663702E
+    mov eax, [esi + ecx - 4]
+    or eax, 0x20202000
+    cmp eax, 0x6663702E
     jne .n
     pop eax
     pop ecx
@@ -2502,3 +2510,20 @@ s_k_o   db "Ctrl + O", 0
 s_k_n   db "Ctrl + N", 0
 s_k_e   db "Ctrl + E", 0
 s_k_p   db "Ctrl + P", 0
+
+; Build a valid default PCF without changing the open/unsaved Paint document.
+paint_blank_pcf:
+    pushad
+    mov edi, DATA_BUF
+    mov dword [edi], 'PCF1'
+    mov dword [edi+4], PA_W
+    mov dword [edi+8], PA_H
+    mov dword [edi+12], 0
+    add edi, 16
+    mov ecx, (PA_W*PA_H+1)/2
+    mov al, 0xFF
+    cld
+    rep stosb
+    popad
+    mov ecx, 16+(PA_W*PA_H+1)/2
+    ret

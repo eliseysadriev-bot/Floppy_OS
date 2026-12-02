@@ -162,14 +162,25 @@ fx_draw:
     call fx_toolbar_x
     cmp byte [fx_mode], 2
     jne .search
+    mov byte [fx_bid], 184
+    mov ecx, 192
+    mov esi, fx_empty_s
+    cmp byte [ui_ru], 0
+    je .empty_width
+    mov ecx, 144
+    mov esi, fx_empty_short
+.empty_width:
+    call fx_button
+    add eax, ecx
+    add eax, 8
+    mov [fx_restore_x], eax
     mov byte [fx_bid], 183
     mov ecx, 144
     cmp byte [ui_ru], 0
     je .restore_width
     mov ecx, 224
 .restore_width:
-    mov esi, fx_restore_s
-    call fx_button
+    call fx_restore_label
     FXTEXT 24,92,fx_trash_s
     mov dword [fx_visible], 12
     mov dword [fx_list_y], 130
@@ -348,6 +359,7 @@ fx_draw:
     shl ebp, 5
     call sbar
 .menu:
+    call fx_context_draw
     call fx_menu_draw
     call mn_pdraw
     popad
@@ -396,6 +408,8 @@ fx_date:
 
 ; Menu rows are measured and registered like the existing native File menu.
 fx_menu_draw:
+    cmp byte [fx_menu], 3
+    jae fx_question_draw
     cmp byte [fx_menu], 0
     je .ret
     pushad
@@ -422,13 +436,14 @@ fx_menu_draw:
     mov ecx, 3
     jmp .last
 .trash:
-    mov dword [esi], fx_restore_s
-    mov byte [edi], 63
-    mov dword [esi+4], fx_purge_s
-    mov byte [edi+1], 64
-    mov dword [esi+8], fx_empty_s
-    mov byte [edi+2], 65
-    mov ecx, 3
+    mov dword [fx_menu_w], 264
+    cmp byte [ui_ru], 0
+    je .trash_width
+    mov dword [fx_menu_w], 288
+.trash_width:
+    mov dword [esi], fx_empty_s
+    mov byte [edi], 65
+    mov ecx, 1
     jmp .last
 .sort:
     mov dword [esi], fx_name_s
@@ -538,6 +553,10 @@ fx_menu_draw:
 
 ; New hits are scoped to this app. Existing modal dialogs retain priority.
 fx_hit:
+    cmp byte [fx_menu], 3
+    jae fx_question_hit
+    cmp byte [fx_context], 0
+    jne fx_context_hit
     mov esi, [m_x]
     mov edi, [m_y]
     cmp byte [fx_menu], 0
@@ -573,6 +592,8 @@ fx_hit:
     jb .zero
     cmp esi, 84
     jb .file
+    cmp byte [fx_mode], 2
+    je fx_trash_toolbar_hit
     call fx_toolbar_x
     cmp esi, eax
     jb .back
@@ -673,6 +694,12 @@ fx_hit:
 
 ; CF tells the existing FloFile dispatcher that the hit was consumed.
 fx_press:
+    cmp byte [fx_menu], 3
+    jb .not_question
+    cmp al, 74
+    je .handled
+.not_question:
+    mov byte [fx_context], 0
     cmp al, 74
     je .dismiss
     cmp al, 27
@@ -681,7 +708,7 @@ fx_press:
     je .back
     cmp al, 60
     jb .normal
-    cmp al, 73
+    cmp al, 76
     jbe .menu
 .normal:
     cmp al, 180
@@ -692,6 +719,8 @@ fx_press:
     je .find
     cmp al, 183
     je .restore
+    cmp al, 184
+    je .askempty
     cmp al, 189
     je .trash
     cmp byte [fx_mode], 0
@@ -740,6 +769,10 @@ fx_press:
     je .confirm
     cmp al, 73
     je .dismiss
+    cmp al, 75
+    je .qfile
+    cmp al, 76
+    je .dismiss
     sub al, 66
     cmp al, 3
     ja .handled
@@ -760,10 +793,16 @@ fx_press:
 .sortmenu:
     mov byte [fx_menu], 2
     jmp .draw
+.qfile:
+    xor byte [fx_qfile], 1
+    jmp .draw
 .file:
     xor byte [fx_menu], 1
     jmp .draw
 .dismiss:
+    mov byte [fx_modal], 0
+    mov byte [fx_context], 0
+    mov byte [fx_qfile], 0
     mov byte [fx_menu], 0
     jmp .draw
 .search:
@@ -804,9 +843,13 @@ fx_press:
     call fx_selection
     jc .handled
     mov byte [fx_menu], 3
+    mov byte [fx_modal], 1
+    mov byte [fx_qfile], 0
     jmp .draw
 .askempty:
     mov byte [fx_menu], 4
+    mov byte [fx_modal], 1
+    mov byte [fx_qfile], 0
     jmp .draw
 .confirm:
     call wait_start
@@ -826,12 +869,14 @@ fx_press:
     mov dword [fx_selected], 0
     jmp .emptyloop
 .refresh:
+    mov byte [fx_modal], 0
     call wait_end
     mov byte [fx_menu], 0
     call fx_collect
     call fx_clamp
     jmp .draw
 .failure:
+    mov byte [fx_modal], 0
     call wait_end
     mov byte [fx_menu], 0
     call fx_failure
@@ -871,6 +916,29 @@ fx_press:
     ret
 
 fx_key:
+    cmp byte [fx_context], 0
+    je .not_context_key
+    cmp al, 27
+    jne .not_context_key
+    mov byte [fx_context], 0
+    jmp .draw
+.not_context_key:
+    cmp byte [fx_menu], 3
+    jb .ordinary
+    cmp al, 27
+    je .cancel_question
+    cmp al, 5
+    je .cancel_question
+    cmp al, 13
+    jne .handled
+    mov al, 72
+    call fx_press
+    jmp .handled
+.cancel_question:
+    mov al, 73
+    call fx_press
+    jmp .handled
+.ordinary:
     cmp byte [fx_menu], 0
     je .query
     cmp al, 27
@@ -945,7 +1013,7 @@ fx_key:
 .legacy:clc
     ret
 fx_rclick:
-    ret
+    jmp fx_trash_rclick
 
 ; Search result opens via existing app dispatch, using the original parent ID.
 fx_open_result:
@@ -1399,3 +1467,268 @@ fx_drive_char db "C",0
 fx_item_s db "item",0
 fx_result_s db "result",0
 fx_total_ru db 194,241,229,227,238,58,32,0
+; Trash controls and context menus share the native button replay.
+fx_restore_label:
+    mov esi, fx_restore_s
+    jmp fx_button
+fx_trash_toolbar_hit:
+    cmp esi, [fx_restore_x]
+    jb .empty
+    mov eax, [fx_restore_x]
+    mov edx, 144
+    cmp byte [ui_ru], 0
+    je .restore_width
+    mov edx, 224
+.restore_width:
+    add eax, edx
+    cmp esi, eax
+    jae .back
+    mov al, 183
+    ret
+.empty:
+    call fx_toolbar_x
+    cmp esi, eax
+    jb .back
+    mov edx, [fx_restore_x]
+    sub edx, 8
+    cmp esi, edx
+    jae .none
+    mov al, 184
+    ret
+.back:cmp esi, 700
+    jb .none
+    cmp esi, 796
+    jae .none
+    mov al, 29
+    ret
+.none:xor al, al
+    ret
+
+fx_trash_rclick:
+    cmp byte [fx_mode], 2
+    jne .ret
+    cmp byte [fx_modal], 0
+    jne .ret
+    cmp byte [fx_context], 0
+    jne .close
+    mov byte [fx_menu], 0
+    call fx_hit
+    mov byte [fx_context], 2
+    cmp al, 80
+    jb .empty
+    cmp al, 93
+    ja .empty
+    sub al, 80
+    movzx eax, al
+    add eax, [fx_scroll]
+    mov [fx_selected], eax
+    mov byte [fx_context], 1
+    mov dword [fx_ctx_w], 396
+    cmp byte [ui_ru], 0
+    je .item_width
+    mov dword [fx_ctx_w], 484
+.item_width:
+    mov dword [fx_ctx_n], 2
+    jmp .position
+.empty:
+    mov dword [fx_ctx_w], 208
+    cmp byte [ui_ru], 0
+    je .empty_width
+    mov dword [fx_ctx_w], 288
+.empty_width:
+    mov dword [fx_ctx_n], 1
+.position:
+    mov eax, 792
+    sub eax, [fx_ctx_w]
+    mov ebx, [m_x]
+    cmp ebx, eax
+    cmova ebx, eax
+    mov [fx_ctx_x], ebx
+    mov eax, [fx_ctx_n]
+    imul eax, 40
+    add eax, 4
+    mov [fx_ctx_h], eax
+    mov edx, 592
+    sub edx, eax
+    mov eax, [m_y]
+    cmp eax, edx
+    cmova eax, edx
+    mov [fx_ctx_y], eax
+    jmp redraw
+.close:mov byte [fx_context], 0
+    jmp redraw
+.ret:ret
+fx_context_hit:
+    mov eax, [m_x]
+    sub eax, [fx_ctx_x]
+    cmp eax, [fx_ctx_w]
+    jae .outside
+    mov eax, [m_y]
+    sub eax, [fx_ctx_y]
+    cmp eax, [fx_ctx_h]
+    jae .outside
+    cmp byte [fx_context], 2
+    je .empty
+    cmp eax, 40
+    jae .delete
+    mov al, 63
+    ret
+.delete:mov al, 64
+    ret
+.empty:mov al, 65
+    ret
+.outside:mov al, 74
+    ret
+fx_context_draw:
+    cmp byte [fx_context], 0
+    je .ret
+    pushad
+    mov eax, [fx_ctx_x]
+    add eax, 4
+    mov [r_x], eax
+    mov eax, [fx_ctx_y]
+    add eax, 4
+    mov [r_y], eax
+    mov eax, [fx_ctx_w]
+    mov [r_w], eax
+    mov eax, [fx_ctx_h]
+    mov [r_h], eax
+    mov dword [r_c], 0
+    call fill_rect
+    sub dword [r_x], 4
+    sub dword [r_y], 4
+    call fill_rect
+    add dword [r_x], 2
+    add dword [r_y], 2
+    sub dword [r_w], 4
+    sub dword [r_h], 4
+    mov dword [r_c], 15
+    call fill_rect
+    xor ebp, ebp
+.row:
+    mov eax, [fx_ctx_x]
+    add eax, 8
+    mov ebx, ebp
+    imul ebx, 40
+    add ebx, [fx_ctx_y]
+    add ebx, 4
+    mov esi, fx_restore_s
+    cmp byte [fx_context], 2
+    je .empty
+    test ebp, ebp
+    jz .label
+    mov esi, s_delete
+    jmp .label
+.empty:mov esi, fx_empty_s
+.label:xor edx, edx
+    call fx_text
+    cmp byte [fx_context], 1
+    jne .register
+    test ebp, ebp
+    jnz .register
+    mov eax, [fx_ctx_x]
+    add eax, [fx_ctx_w]
+    sub eax, 232
+    mov esi, fx_restore_key
+    call fx_text
+.register:
+    mov eax, [fx_ctx_x]
+    add eax, 2
+    mov [r_x], eax
+    mov [r_y], ebx
+    sub dword [r_y], 2
+    mov eax, [fx_ctx_w]
+    sub eax, 4
+    mov [r_w], eax
+    mov dword [r_h], 36
+    xor edi, edi
+    call ui_button_rect
+    inc ebp
+    cmp ebp, [fx_ctx_n]
+    jb .row
+    popad
+.ret:ret
+
+; Standard System question: same frame, File row and font as Save changes?.
+fx_question_draw:
+    pushad
+    RECT 216,200,384,216,0
+    RECT 208,192,384,216,0
+    RECT 210,194,380,212,15
+    RECT 210,232,380,2,0
+    mov eax, 208
+    mov ebx, 196
+    mov edx, 384
+    mov esi, fx_system_s
+    call sys_modal_center
+    mov eax, 208
+    mov ebx, 304
+    mov edx, 384
+    mov esi, fx_delete_question
+    cmp byte [fx_menu], 4
+    jne .question
+    mov esi, fx_empty_question
+.question:call sys_modal_center
+    mov byte [fx_bid], 73
+    mov eax, 232
+    mov ebx, 356
+    mov ecx, 160
+    mov edx, 36
+    mov esi, s_cancel
+    call fx_button
+    mov byte [fx_bid], 72
+    mov eax, 408
+    mov esi, s_ok
+    call fx_button
+    mov eax, 208
+    mov ebx, 192
+    mov ecx, 384
+    mov dl, [fx_qfile]
+    call sys_file_draw
+    popad
+    ret
+fx_question_hit:
+    mov esi, [m_x]
+    sub esi, 208
+    mov edi, [m_y]
+    sub edi, 192
+    mov dl, [fx_qfile]
+    call sys_file_hit
+    cmp al, 193
+    je .file
+    cmp al, 194
+    je .exit
+    cmp byte [fx_qfile], 0
+    jne .outside
+    cmp edi, 164
+    jb .outside
+    cmp edi, 200
+    jae .outside
+    cmp esi, 24
+    jb .outside
+    cmp esi, 184
+    jb .cancel
+    cmp esi, 200
+    jb .outside
+    cmp esi, 360
+    jae .outside
+    mov al, 72
+    ret
+.cancel:mov al, 73
+    ret
+.file:mov al, 75
+    ret
+.exit:mov al, 76
+    ret
+.outside:mov al, 74
+    ret
+fx_context db 0
+fx_qfile db 0
+fx_ctx_x dd 0
+fx_ctx_y dd 0
+fx_ctx_w dd 0
+fx_ctx_h dd 0
+fx_ctx_n dd 0
+fx_restore_x dd 380
+fx_system_s db 'System',0
+fx_empty_short db 206,247,232,241,242,232,242,252,0

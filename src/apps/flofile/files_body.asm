@@ -115,6 +115,8 @@ fl_draw_disk_heading:
     ret
 
 files_close:
+    mov byte [fx_context], 0
+    mov byte [fx_modal], 0
     mov byte [fx_mode], 0
     mov byte [fx_menu], 0
     mov byte [fx_drag], 0
@@ -500,7 +502,8 @@ files_hit_legacy:
     mov eax, [ctx_x]                    ; меню на пустом месте: Folder, Notepad, Paint
     cmp esi, eax
     jb .cx
-    add eax, 127
+    add eax, [ctx_w]
+    dec eax
     cmp esi, eax
     ja .cx
     mov eax, [ctx_y]
@@ -713,19 +716,6 @@ files_press:
 .legacy:jmp files_press_legacy
 .return:ret
 files_press_legacy:
-    ; Keep legacy Open With and Paint actions blocked on FSM3.
-    ; Copy now records the FSM3 parent; Ctrl+V uses the streaming path.
-    cmp byte [fl_fs3view], 0
-    je .ordinary
-    cmp al, 100
-    je .preview_noop
-    cmp al, 101
-    je .preview_noop
-    cmp al, 194
-    je .preview_noop
-    jmp .ordinary
-.preview_noop:
-    ret
 .ordinary:
     cmp byte [d2_pr], 0
     jne pr_press
@@ -1291,9 +1281,15 @@ files_rclick:
     jbe .dr
     mov dword [ctx_y], 476
  .dr:
+    cmp byte [d2_ctx], 2
+    je .create_width
     cmp byte [d2_ctx], 1
     jne .draw_ready
     call ctx_wid
+    jmp .width_ready
+.create_width:
+    call ctx_create_width
+.width_ready:
     mov eax, 792
     sub eax, [ctx_w]
     cmp [ctx_x], eax
@@ -1308,31 +1304,6 @@ ctx_draw:
     cmp byte [d2_ctx], 2
     je ctx_menu3
     pushad
-    cmp byte [d2_ctx], 1
-    jne .nf
-    movzx eax, byte [ctx_i]
-    movzx ebx, byte [fl_scr]
-    sub eax, ebx
-    shl eax, 5
-    add eax, 130
-    mov [pc_y], eax
-    movzx esi, byte [ctx_i]
-    shl esi, 4
-    add esi, fl_names
-    call strlen
-    shl ecx, 4
-    add ecx, 12
-    mov [pc_w], ecx
-    RECTM 6, [pc_y], [pc_w], 2, C_BLACK
-    mov eax, [pc_y]
-    add eax, 30
-    mov [pc_y2], eax
-    RECTM 6, [pc_y2], [pc_w], 2, C_BLACK
-    RECTM 6, [pc_y], 2, 32, C_BLACK
-    mov eax, [pc_w]
-    add eax, 4
-    mov [pc_x], eax
-    RECTM [pc_x], [pc_y], 2, 32, C_BLACK
 .nf:call ctx_wid
     mov dword [pc_h], 40
     cmp byte [d2_ctx], 3
@@ -1431,7 +1402,8 @@ ctx_draw:
     mov ebx, 40
     mov esi, s_text
     call wbtn
-.e: popad
+.e: call ctx_register_rows
+    popad
     ret
 
 ; Ширина меню: у файла со списком Open in ... шире
@@ -1518,8 +1490,11 @@ fl_openwith:
     movzx esi, byte [ctx_i]
     shl esi, 4
     add esi, fl_names
-    mov dl, [fl_par]
-    mov [fs_par], dl
+    push eax
+    movzx eax, word [fl_fs3parent]
+    mov [fs3_folder_id], eax
+    mov byte [fs_par], 0
+    pop eax
     test eax, eax
     jnz .a1
     mov al, [fl_disk]
@@ -1543,6 +1518,7 @@ fl_openwith:
 ; Меню на пустом месте: Folder, Notepad, Paint - просто слова, без линий между ними
 ctx_menu3:
     pushad
+    call ctx_create_width
     xor eax, eax
     mov [cw_x], eax
     mov [cw_y], eax
@@ -1552,15 +1528,18 @@ ctx_menu3:
     mov eax, [ctx_y]
     add eax, 4
     mov [pc_y2], eax
-    RECTM [pc_x], [pc_y2], 128, 118, C_BLACK
-    RECTM [ctx_x], [ctx_y], 128, 118, C_BLACK
+    RECTM [pc_x], [pc_y2], [ctx_w], 118, C_BLACK
+    RECTM [ctx_x], [ctx_y], [ctx_w], 118, C_BLACK
     mov eax, [ctx_x]
     add eax, 2
     mov [pc_x], eax
     mov eax, [ctx_y]
     add eax, 2
     mov [pc_y2], eax
-    RECTM [pc_x], [pc_y2], 124, 114, C_WHITE
+    mov eax, [ctx_w]
+    sub eax, 4
+    mov [pc_w], eax
+    RECTM [pc_x], [pc_y2], [pc_w], 114, C_WHITE
     mov dword [r_c], C_BLACK
     mov eax, [ctx_x]
     add eax, 8
@@ -1576,6 +1555,7 @@ ctx_menu3:
     add dword [t_y], 38
     mov esi, s_paintn
     call draw_big
+    call ctx_register_rows
     popad
     ret
 
@@ -2043,13 +2023,27 @@ nm_commit:
     je .fs3_mkdir
     cmp byte [d2_nm], 3
     je .fs3_rename
-    jmp .e7                      ; image creation unsupported on FSM3
+    cmp byte [d2_nm], 4
+    je .fs3_txt
+    jmp .e7
 .fs3_txt:
     mov esi, nm_full
+    call is_pcf
+    jc .fs3_paint
     xor ecx, ecx
-    call file_write
-    jc .e7
-    jmp .ok
+    jmp .create_document
+.fs3_paint:
+    call paint_blank_pcf
+.create_document:
+    mov esi, nm_full
+    mov edi, DATA_BUF
+    xor edx, edx                    ; create only; never replace an existing file
+    call fs3_write_buffer
+    jnc .ok
+    mov esi, nm_full
+    call dir_find
+    jnc .e5
+    jmp .e7
 .fs3_mkdir:
     mov esi, nm_full
     call dir_mkdir
@@ -2810,3 +2804,54 @@ nm_file_menu db 0
 pr_file_menu db 0
 nm_sys_title db "System", 0
 pr_sys_title db "System", 0
+
+; Context menu rows use the shared press/release replay; no filename border.
+ctx_register_rows:
+    pushad
+    mov ebp, 40
+    mov eax, [pc_h]
+    cmp byte [d2_ctx], 2
+    jne .height
+    mov ebp, 38
+    mov eax, 114
+.height:
+    xor edx, edx
+    div ebp
+    mov ecx, eax
+    mov eax, [ctx_x]
+    add eax, 2
+    mov [r_x], eax
+    mov eax, [ctx_y]
+    add eax, 2
+    mov [r_y], eax
+    mov eax, [ctx_w]
+    sub eax, 4
+    mov [r_w], eax
+    lea eax, [ebp-4]
+    mov [r_h], eax
+.row:
+    xor edi, edi
+    call ui_button_rect
+    add [r_y], ebp
+    loop .row
+    popad
+    ret
+ctx_create_width:
+    pushad
+    mov dword [ctx_w], 128
+    mov ebp, 3
+    mov edi, ctx_create_labels
+.next:
+    mov esi, [edi]
+    call strlen
+    shl ecx, 4
+    add ecx, 16
+    cmp ecx, [ctx_w]
+    jbe .skip
+    mov [ctx_w], ecx
+.skip:add edi, 4
+    dec ebp
+    jnz .next
+    popad
+    ret
+ctx_create_labels dd s_folder,s_notepad,s_paintn

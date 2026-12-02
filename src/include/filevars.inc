@@ -16,3 +16,5 @@ fx_sbo equ FV+28
 fx_list_y equ FV+32
 fx_list_h equ FV+36
 fx_step equ FV+40
+
+fx_modal equ FV+44

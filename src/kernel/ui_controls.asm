@@ -75,7 +75,15 @@ ui_controls_event:
     cmp byte [sv_who], 0
     jne .ignore
     cmp byte [d2_dlg], 0
+    je .not_modal_context
+    cmp byte [dl_ctx], 0
+    je .ignore
+    mov al, [t_id]
+    cmp al, 55
+    je .not_modal_context
+    cmp al, 56
     jne .ignore
+.not_modal_context:
     cmp byte [d2_nm], 0
     jne .ignore
     cmp byte [d2_err], 0
@@ -93,6 +101,16 @@ ui_controls_event:
     je .ignore
     cmp al, 138
     je .ignore
+    cmp byte [fx_modal], 0
+    je .not_file_question
+    mov al, [t_id]
+    cmp al, 72
+    jb .ignore
+    cmp al, 76
+    ja .ignore
+    cmp al, 74
+    je .ignore
+.not_file_question:
     pushad
     mov ecx, [ui_rect_count]
     imul esi, ecx, UI_RECT_BYTES
@@ -191,6 +209,8 @@ mouse_scroll:
     cmp byte [pw_open], 0
     jne .done
     cmp byte [d2_err], 0
+    jne .done
+    cmp byte [fx_modal], 0
     jne .done
     cmp byte [hp_on], 0
     jne .done

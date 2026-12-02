@@ -13,3 +13,6 @@ PAPI pa_ckind
 PAPI is_pcf
 PAPI paint_save
 PAPI paint_open_link
+
+; ECX=size, DATA_BUF contains a white default PCF; existing canvas unchanged.
+PAPI paint_blank_pcf
