@@ -381,7 +381,7 @@ hp_cal      db "The current month", 0
 com_help_text:
     mov esi, hp_com
     ret
-hp_com db "Text DOS COM programs (8086).",0
-       db "Use scrollbars to view the screen.",0
+hp_com db "DOS COM programs (8086).",0
+       db "Text or 320x200 graphics.",0
        db "Minimize pauses the program.",0
        db 0

@@ -2888,3 +2888,14 @@ catalog. File copying reuses FSM3 staged publication and byte/CRC checks.
 FAT12 code occupies reserved boot sectors 483..511; settings 480..482 and
 FSM3 data starting at 512 retain their existing positions.
 See docs/FAT12_READONLY.txt for workflow, limitations and verification.
+
+
+2026-12-03: COM graphics, approved first stage
+The author chose 320x200 mode 13h, exact 2x scaling to 640x400 and conversion
+to the existing 16 Floppy colors. The title omits .com; File and Help remain
+below it. Existing text COM behavior is retained. A private VGA aperture,
+virtual DAC ports, BIOS pixel/palette services and retained screen updates
+provide graphics without letting guest code change physical VGA registers.
+This does not promise arbitrary DOS game compatibility, other VGA modes,
+sound or DOS file services. See docs/DOS_COM_STAGE1.txt and the dedicated
+QEMU graphics tests for supported operations and limits.

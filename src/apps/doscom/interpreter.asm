@@ -92,11 +92,25 @@ g_store:
 
 ; EAX offset, EDX segment -> EDI validated pointer, word never crosses arena.
 g_address:
-    sub edx, 0x1000
     shl edx, 4
     add eax, edx
-    mov edx, eax
     movzx ebx, byte [g_width]
+    cmp byte [g_video], 0x13
+    jne .ram
+    cmp eax, 0xA0000
+    jb .ram
+    mov edx, eax
+    add edx, ebx
+    cmp edx, 0xB0000
+    jae g_bad
+    sub eax, 0xA0000
+    lea edi, [COM_VRAM+eax]
+    ; Includes uncommon write instructions which bypass g_store.
+    mov byte [g_vdirty], 1
+    ret
+.ram:
+    sub eax, 0x10000
+    mov edx, eax
     add edx, ebx
     cmp edx, 65536
     jae g_bad
@@ -272,6 +286,9 @@ g_pop:
 g_slice:
     mov [g_slice_sp], esp
     mov dword [g_budget], 2000
+    cmp byte [g_video], 0x13
+    jne .next
+    mov dword [g_budget], 20000
 .next:
     cmp byte [g_wait], 0
     jne .done
@@ -634,6 +651,12 @@ g_slice:
     je .next
     dec word [G_CX]
 .stringone:
+    mov al, [g_op]
+    and al, 0xFE
+    cmp al, 0xAA
+    je .stringdest
+    cmp al, 0xAE
+    je .stringdest
     movzx eax, word [G_SI]
     mov edx, [g_seg]
     cmp edx, -1
@@ -643,10 +666,16 @@ g_slice:
     movzx edx, word [G_ES+edx*2]
     call g_address
     mov [g_src], edi
+    mov al, [g_op]
+    and al, 0xFE
+    cmp al, 0xAC
+    je .stringoperate
+.stringdest:
     movzx eax, word [G_DI]
     movzx edx, word [G_ES]
     call g_address
     mov [g_dst], edi
+.stringoperate:
     movzx eax, byte [g_op]
     and eax, 0xFE
     cmp eax, 0xA4
@@ -728,6 +757,15 @@ g_slice:
     cmp eax, 0xD3
     jbe .shift
 .before_shift:
+    cmp eax, 0xE4
+    jb .notport
+    cmp eax, 0xE7
+    jbe .port
+    cmp eax, 0xEC
+    jb .notport
+    cmp eax, 0xEF
+    jbe .port
+.notport:
     cmp eax, 0xF6
     je .group3
     cmp eax, 0xF7
@@ -783,6 +821,8 @@ g_slice:
     cmp eax, 0xFE
     jae .group45
     jmp .flagsop
+.port:call g_video_port
+    jmp .next
 .pushseg:shr eax, 3
     movzx eax, word [G_ES+eax*2]
     call g_push
@@ -1406,6 +1446,17 @@ g_interrupt:
 .bioswaiting:mov byte [g_wait], 3
     ret
 .video:
+    cmp byte [G_AX+1], 0x10
+    je g_video_palette
+    cmp byte [g_video], 0x13
+    jne .textvideo
+    cmp byte [G_AX+1], 0x0C
+    je g_video_pixel
+    cmp byte [G_AX+1], 0x0D
+    je g_video_pixel
+    cmp byte [G_AX+1], 0x0E
+    je g_bad
+.textvideo:
     mov al, [G_AX+1]
     cmp al, 0x0E
     je .teletype
@@ -1423,11 +1474,21 @@ g_interrupt:
 .teletype:mov al, [G_AX]
     jmp g_putch
 .mode:mov word [G_AX], 0x5003
+    cmp byte [g_video], 0x13
+    jne .modepage
+    mov word [G_AX], 0x2813
+.modepage:
     mov byte [G_BX+1], 0
     ret
 .setmode:
-    cmp byte [G_AX], 3
+    mov al, [G_AX]
+    and al, 0x7F
+    cmp al, 0x13
+    je g_video_mode13
+    cmp al, 3
     jne g_bad
+    mov byte [g_video], 3
+    mov byte [c_drag], 0
     mov edi, COM_SCREEN
     mov al, ' '
     mov ecx, 2000

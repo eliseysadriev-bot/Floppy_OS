@@ -41,6 +41,7 @@ c_open:
     mov ecx, 16
     rep movsb
     mov byte [c_name+15], 0
+    call c_display_init
     mov esi, edx
     mov edi, c_args
     mov ecx, 125
@@ -163,10 +164,25 @@ c_tick:
     je .r
     mov [c_time], eax
     call g_slice
-    cmp byte [g_changed], 0
+    cmp byte [com_active], 0
     je .r
+    cmp byte [g_changed], 0
+    je .graphics
     mov byte [g_changed], 0
     call redraw
+    jmp .r
+.graphics:
+    cmp byte [g_video], 0x13
+    jne .r
+    cmp byte [g_vdirty], 0
+    je .r
+    cmp byte [c_help], 0
+    jne .full
+    call frame_begin
+    call c_graphics_draw
+    call frame_end
+    jmp .r
+.full:call redraw
 .r:popad
     ret
 
@@ -411,6 +427,8 @@ c_mouse:
     jne .passthrough
     cmp byte [c_dialog], 0
     jne .consumed
+    cmp byte [g_video], 0x13
+    je .consumed
     test ebx, ebx
     jz .consumed
     mov eax, [c_top]
@@ -611,6 +629,8 @@ c_hit:
     mov al, 4
     ret
 .scroll:
+    cmp byte [g_video], 0x13
+    je .none
     cmp ebx, 88
     jb .none
     cmp ebx, 536
@@ -672,7 +692,7 @@ c_draw:
     mov eax, 0
     mov ebx, 2
     mov edx, 800
-    mov esi, c_name
+    mov esi, c_title
     call sys_modal_center
     mov eax, 8
     mov ebx, 42
@@ -699,6 +719,13 @@ c_draw:
     mov ebx, 8
     call mbtn
     popad
+    cmp byte [g_video], 0x13
+    jne .text
+    call c_host_palette
+    mov byte [g_pdirty], 1
+    call c_graphics_draw
+    jmp .menus
+.text:
     ; Guest text must not pass through the host's UI translation dictionary.
     mov al, [ui_ru]
     push eax
@@ -743,6 +770,7 @@ c_draw:
     mov edi, 80
     mov ebp, [c_left]
     call sbar
+.menus:
     cmp byte [c_menu], 0
     je .help
     cmp byte [c_dialog], 0
@@ -914,4 +942,5 @@ c_invalid db 'Cannot load COM file.',0
 c_cancel db 'Cancel',0
 c_ok db 'OK',0
 %include "src/apps/doscom/interpreter.asm"
+%include "src/apps/doscom/graphics.asm"
 times COM_BYTES-($-$$) db 0

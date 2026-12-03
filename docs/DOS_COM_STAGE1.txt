@@ -1,9 +1,11 @@
-DOS COM text compatibility: first stage
+DOS COM compatibility: text and mode 13h
 
 Status
 The author approved implementation on 2026-12-03. Existing DOS COM programs
 come before a future native Floppy COM ABI. This stage implements a useful
-text-only subset; arbitrary DOS applications are not guaranteed to run.
+bounded subset; arbitrary DOS applications are not guaranteed to run.
+The author approved mode 13h graphics, 2x scaling and 16-color conversion
+on 2026-12-03.
 
 Launch and control
 Double-click a .com file in FloFile, including search results, or use:
@@ -14,7 +16,7 @@ the existing FSM3 rules; the COM suffix is recognized without case sensitivity.
 One guest can run at a time. A second launch does not replace its state.
 
 The application is full-screen, with File and Help and the normal 16x32 host
-font. The logical DOS display is 80 columns by 25 rows, black on white.
+font. The centered title omits the final .com suffix (hello.com -> hello). The logical DOS display is 80 columns by 25 rows, black on white.
 Scrollbars reveal the full display. Their track/thumb use the hand cursor,
 including during a drag outside the track. Minimize pauses execution; the
 native filename button at the bottom right restores the program.
@@ -37,7 +39,8 @@ NOT/NEG/MUL/IMUL/DIV/IDIV, PUSH/POP and flags, CBW/CWD, near CALL/JMP/RET,
 short conditional branches, LOOP/LOOPE/LOOPNE/JCXZ, shifts/rotates, strings
 and bounded REP, segment overrides and arithmetic/direction carry flags.
 This is a subset: far control transfers, 186+/386 prefixes, port I/O,
-interrupt handlers and direct hardware/video-memory access are unsupported.
+interrupt handlers and general hardware access are unsupported. The isolated
+A0000h..AFFFFh VGA aperture and a small set of virtual ports are described below.
 
 DOS INT 21h services
 00h/4Ch terminate; 01h read/echo; 02h write character; 06h direct console;
@@ -50,9 +53,9 @@ BIOS text services
 INT 10h: 00h mode 3 clear only, 01h cursor shape accepted, 02h/03h cursor
 position, 0Eh teletype, 0Fh mode query. INT 16h: 00h/10h wait/read key and
 01h/11h peek/status. Basic ASCII keys and arrow/navigation scan pairs are
-supported. Guest color attributes, alternate code pages, graphics, EXE,
-DOS disk files, FAT mounting and complete BIOS/DOS compatibility are future
-work. Unsupported instructions/interrupts, memory bounds violations and
+supported. Guest text color attributes, alternate code pages, other graphics modes, EXE,
+DOS disk-file services and complete BIOS/DOS compatibility remain unsupported.
+FAT12 host-file transfer is described separately in FAT12_READONLY.txt. Unsupported instructions/interrupts, memory bounds violations and
 invalid division stop the guest in a native System message, retaining host
 control. Infinite loops yield after a fixed instruction budget each tick.
 
@@ -81,3 +84,52 @@ Additional integration checks
 A paused guest was saved through native hibernation, QEMU was restarted and
 the private memory/register state resumed without executing while paused.
 The restore control was also checked after a direct FloFile repaint.
+
+
+Mode 13h graphics
+The virtual guest display is 320x200 with 256 indexed DAC entries. Host output
+uses the nearest available Floppy palette colors, with squared RGB distance
+and the higher index breaking ties. This is a 16-color approximation, not
+native 256-color output. The host VGA mode and theme palette are preserved.
+Each guest pixel becomes an exact 2x2 host block. The 640x400 image is centered
+at (80,140), below the title and native File/Help toolbar. No scrollbars are
+shown for graphics. Text mode retains its original scrollbars and behavior.
+
+INT 10h supports mode 13h (and 93h without clearing VRAM), mode 3 return,
+mode query, pixel write/read (AH=0Ch/0Dh, page zero), and DAC single/block
+set/read (AX=1010h/1012h/1015h/1017h). Default VGA DAC values were verified
+against QEMU's VGA BIOS. Drawing outside 320x200 through the pixel service
+is ignored; accesses outside the private 64 KiB aperture stop the guest.
+Graphics teletype/font services and other BIOS graphics calls are not yet
+implemented. Such unsupported calls stop in the ordinary System dialog.
+
+IN/OUT byte/word instructions emulate only DAC ports 3C7h/3C8h/3C9h and reads
+of 3DAh retrace bit 3. Retrace is a bounded polling approximation, not a
+cycle-accurate VGA clock. Unrelated ports, VGA registers, Mode X, audio,
+mouse-driver interrupts, timer services and complete DOS games are not
+provided. Guest I/O never executes against the host hardware.
+
+Writes/read references in the VGA aperture mark its view for refresh. The
+renderer converts the indexed image in RAM and uses the existing retained
+screen comparison, so only changed host pixels are uploaded. An unchanged
+intro does not force continuous desktop redraws. File/Help overlays, System
+confirmation, pause/minimize and restore retain their normal native behavior.
+Graphics slices have a bounded 20000-instruction budget; text keeps 2000.
+
+Memory layout
+COM state/title at 0x904000, text screen at 0x905000, guest RAM at 0x910000,
+private 64 KiB VGA aperture at 0x920000, DAC/map/two output scanlines and host
+palette scratch at 0x930000..0x930D2F. These do not overlap FAT12 at 0x940000
+and are covered by the existing high-memory hibernation snapshot. Fixed boot
+extension sectors 453..479 and all module sizes remain unchanged.
+
+Graphics verification
+python tools/tests/doscom_graphics_qemu.py builds disposable QEMU fixtures.
+It checks VRAM writes, mode changes, BIOS pixels, DAC ports and BIOS palette
+round trips, virtual retrace, unchanged hardware palette, a frame differing
+by exactly one 2x2 pixel, native controls, restore, normal exit and rejected
+out-of-bounds/forbidden I/O. Screenshots remain in its temporary directory.
+The ordinary doscom_qemu.py suite checks text regressions separately.
+
+VGA register reference
+https://www.scs.stanford.edu/15wi-cs140/pintos/specs/freevga/vga/portidx.htm
