@@ -627,6 +627,8 @@ tr_key:
 .nl0:
     call tr_nl
     call tr_exec
+    cmp byte [com_active], 0
+    jne .hidden_prompt
     cmp byte [tv_active], 0
     je .app_or_desktop
     cmp byte [tv_confirm], 0
@@ -2071,6 +2073,7 @@ cmd_run:
     mov edi, tr_t1
     call tr_tok
     jc .nf
+    mov [tr_comargs], esi
     call tr_fs
     jc .r
     mov esi, tr_t1
@@ -2078,6 +2081,11 @@ cmd_run:
     jc .nf
     cmp byte [edi + 15], 1
     je .nf
+    mov esi, tr_t1
+    mov edx, [tr_comargs]
+    mov al, [tr_dsk]
+    call com_try_open
+    jnc .r
     mov edi, tr_runs                    ; программы Floppy
     xor ebx, ebx
 .l: cmp byte [edi], 0
@@ -2156,6 +2164,7 @@ tr_hide:
 
 d2_tr       db 0
 tr_hid      db 0
+tr_comargs dd 0
 tr_menu     db 0
 tr_mode     db 0                        ; 0 - команды Floppy, 1 - команды DOS
 tr_foc      db 0

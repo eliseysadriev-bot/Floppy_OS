@@ -868,6 +868,12 @@ files_press_legacy:
     movzx eax, word [fl_fs3parent]
     mov [fs3_folder_id], eax
     mov byte [fs_par], 0
+    mov al, [fl_disk]
+    xor edx, edx
+    call com_try_open
+    jc .notcom
+    ret
+.notcom:
     cmp byte [fl_insys], 0
     je .nsy
     call fl_istxt                       ; .txt внутри flopsys (например record.txt) открывается как обычный текст

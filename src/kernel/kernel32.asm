@@ -96,6 +96,7 @@ start:
     call bs_start                       ; cover startup before any disk work
     call disk_init
     call bs_progress
+    call com_load
     call boot_main
     call hibernate_boot                 ; a valid saved session resumes directly
     call bs_progress
@@ -143,6 +144,12 @@ desktop_loop:
     call tv_resume
     cmp byte [fs3_alert_active], 0
     jne .main                        ; ignore mouse/background drawing in alert
+    cmp byte [com_active], 0
+    je .no_com_slice
+    call cursor_hide
+    call com_tick
+    call cursor_show
+.no_com_slice:
     call clock_tick
     cmp byte [m_dirty], 0
     je .main
@@ -199,6 +206,15 @@ keys:
     call cursor_show
     jmp .l
 .fs3_alert_not_active:
+    cmp byte [com_active], 0
+    je .not_com_key
+    cmp byte [com_paused], 0
+    jne .not_com_key
+    call cursor_hide
+    call com_key
+    call cursor_show
+    jmp .l
+.not_com_key:
     cmp byte [d2_files], 0
     je .no_file_modal_key
     cmp byte [fx_modal], 0
@@ -2563,10 +2579,19 @@ swap_ctx:
 redraw:
     call frame_begin
     call redraw_scene
+    cmp byte [com_active], 0
+    je .no_com_badge
+    call com_badge
+.no_com_badge:
     jmp frame_end
 
 redraw_scene:
     mov dword [ui_rect_count], 0
+    cmp byte [com_active], 0
+    je .not_com
+    cmp byte [com_paused], 0
+    je com_draw
+.not_com:
     call sync_editor_palette
     cmp byte [d2_egg], 0
     jne egg_draw
@@ -3298,6 +3323,18 @@ hit:
 
 ; Мышь сдвинулась или кнопка поменялась
 mouse_event:
+    cmp byte [com_active], 0
+    je .not_com
+    pushad
+    movzx eax, byte [m_btn]
+    mov edx, [mouse_wheel_delta]
+    call com_mouse
+    jnc .com_pass
+    mov dword [mouse_wheel_delta], 0
+    popad
+    ret
+.com_pass:popad
+.not_com:
     cmp byte [d2_ist], 0
     jne ist_mouse
     cmp byte [tv_active], 0
@@ -5550,6 +5587,94 @@ calendar_reload_ata:
     popad
     ret
 
+com_load:
+    pushad
+    push dword [cur_base]
+    push dword [cur_size]
+    movzx eax, byte [cur_drive]
+    push eax
+    mov al, [0x4F1]
+    sub al, 0x80
+    cmp al, 3
+    jb .boot_drive
+    xor al, al
+.boot_drive:
+    mov [cur_drive], al
+    mov dword [cur_base], 0
+    mov dword [cur_size], 0
+    mov eax, 453
+    mov ebx, COM_CODE
+    mov ecx, 27
+.read:
+    push ecx
+    call lba_read
+    pop ecx
+    jc .fail
+    inc eax
+    add ebx, 512
+    loop .read
+    jmp .restore
+.fail:
+    ; Invalidate the extension after any incomplete ATA read.
+    mov dword [COM_CODE], 0
+.restore:
+    pop eax
+    mov [cur_drive], al
+    pop dword [cur_size]
+    pop dword [cur_base]
+    mov byte [com_active], 0
+    mov esi, COM_CODE
+    mov ecx, COM_BYTES
+    mov edi, HB_BUILD_CRC
+    call fs3cp_crc_update
+    popad
+    ret
+
+; Runtime hook ABI: CF=1 for a different extension, CF=0 when handled.
+com_try_open:
+    pushad
+    push eax
+    mov edi, esi
+.scan:cmp byte [edi], 0
+    je .suffix
+    inc edi
+    jmp .scan
+.suffix:
+    sub edi, esi
+    cmp edi, 5
+    jb .no
+    mov eax, [esi+edi-4]
+    or eax, 0x20202000
+    cmp eax, '.com'
+    jne .no
+    cmp dword [COM_CODE], 'FCOM'
+    jne .no
+    pop eax
+    call com_open
+    popad
+    clc
+    ret
+.no:pop eax
+    popad
+    stc
+    ret
+com_cursor:
+    mov [cu_kind], al
+    ret
+com_host_hide:
+    mov byte [btn_old], 0
+    mov byte [rb_old], 0
+    movzx eax, byte [tv_active]
+    mov ah, [tr_foc]
+    mov byte [tv_active], 0
+    mov byte [tr_foc], 0
+    ret
+com_host_show:
+    mov byte [btn_old], 0
+    mov byte [rb_old], 0
+    mov [tv_active], al
+    mov [tr_foc], ah
+    ret
 ; Свой шрифт: копия шрифта BIOS в памяти, поверх неё знаки 32..126 из flofont
 FONT_RAM equ 0x1C0000
 font_init:
@@ -5578,7 +5703,12 @@ ui_tr:
     cmp byte [ui_ru], 0
     je .r
     cmp esi, 0x60000
+    jb .constant
+    cmp esi, COM_CODE
+    jb .r
+    cmp esi, COM_CODE+COM_BYTES
     jae .r
+.constant:
     push eax
     push ebx
     push edx
@@ -5611,6 +5741,8 @@ cu_dyn  equ KBSS + 0x800
 cu_msk equ KBSS + 0x900              ; four masks per row, up to 19 * 4 rows
 ; Only Trash owns Ctrl+E+T; all other apps keep their existing shortcuts.
 kbd_empty_scope:
+    cmp byte [com_active], 0
+    jne .bad
     cmp byte [d2_dlg], 0
     jne .bad
     cmp byte [d2_nm], 0

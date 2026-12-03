@@ -319,12 +319,33 @@ tv_run:
     cmp byte [esi], 0
     je .list
     call tr_app_name
-    jc tv_bad_args
+    jc .com_file
     call tv_find_app
-    jc tv_missing
+    jc .com_file
     cmp dword [edi + 4], cal_open
     je tr_run_calendar
     jmp tv_launch
+.com_file:
+    ; Reuse FloTerm dispatch only for the newly agreed COM route.
+    mov esi, [tr_arg]
+    mov edi, esi
+.word:
+    cmp byte [edi], 0
+    je .suffix
+    cmp byte [edi], ' '
+    je .suffix
+    inc edi
+    jmp .word
+.suffix:
+    mov eax, edi
+    sub eax, esi
+    cmp eax, 5
+    jb tv_missing
+    mov eax, [edi-4]
+    or eax, 0x20202000
+    cmp eax, '.com'
+    je cmd_run
+    jmp tv_missing
 .list:
     mov esi, s_tv_apps1
     call tr_say

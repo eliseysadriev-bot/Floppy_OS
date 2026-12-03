@@ -1,6 +1,6 @@
 ; FloCalendar.sys — самостоятельный исполняемый модуль, загружается с pm.img в 0x54000.
 ; Функции вызываются ядром через таблицу переходов, общие API — через kapilist.inc.
-org 0x54000
+section .text start=0 vstart=0x54000 align=1
 bits 32
 
 C_BLACK equ 0
@@ -45,6 +45,8 @@ MODSIZE equ 16
 %include "src/include/hibernate_layout.inc"
 ; Keep FSM3 on the first 64 MiB and provision the hibernation area.
 CAL_OFFSET equ 437 * 512
-times HB_VOLUME_BYTES - CAL_OFFSET - ($ - $$) db 0
+%include "src/apps/doscom/doscom.asm"
+section .tail start=(8192+27*512) align=1
+times HB_VOLUME_BYTES - CAL_OFFSET - (8192+27*512) db 0
 dd HB_LAYOUT_MAGIC
-times HB_DISK_BYTES - CAL_OFFSET - ($ - $$) db 0
+times HB_DISK_BYTES - HB_VOLUME_BYTES - 4 db 0

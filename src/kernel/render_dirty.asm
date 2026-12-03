@@ -208,6 +208,13 @@ render_flush:
     jne .done
     cmp byte [render_pending], 0
     je .done
+    ; Keep the paused COM restore control above partial native app updates.
+    cmp byte [com_active], 0
+    je .no_com_overlay
+    cmp byte [com_paused], 0
+    je .no_com_overlay
+    call com_badge
+.no_com_overlay:
     mov al, [cu_on]
     mov [render_pointer], al
     call cursor_hide

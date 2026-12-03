@@ -120,3 +120,10 @@ KAPI fs3_tools_snapshot
 KAPI fs3_tools_mark
 KAPI fs3_tools_delete
 KAPI fs3_tools_stream
+
+; Bounded text DOS COM host services (append-only).
+KAPI com_try_open
+KAPI com_host_hide
+KAPI com_host_show
+KAPI com_cursor
+KAPI com_help_text

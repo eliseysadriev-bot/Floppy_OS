@@ -2859,3 +2859,17 @@ been discussed with the author.
 - FAT recognition remains a separate future task.
 - This record does not authorize implementation yet. Prepare and agree
   the technical stages and verification criteria before changing runtime code.
+
+2026-12-03: DOS COM text stage implemented after author approval
+
+The author approved beginning implementation ("всё давай!"). This supersedes
+only the pending-implementation status of the 2026-12-02 requirements.
+The initial execution backend is a bounded software 8086 interpreter, not a
+switch of the whole OS into DOS/real mode. Supported COM files run full-screen,
+with enlarged black text on white, File/Help, scrollbars, pause on minimize,
+and native System confirmation on manual exit (also while waiting for input).
+There is no Close immediately command. Normal DOS termination returns directly
+to the previous host context. Entry points are FloFile double-click and run
+filename.com [arguments] in FloTerm and TVOS. No native Floppy COM ABI, EXE,
+FAT, graphics mode, DOS filesystem access or complete DOS compatibility is
+claimed by this stage. See docs/DOS_COM_STAGE1.txt for limits and verification.

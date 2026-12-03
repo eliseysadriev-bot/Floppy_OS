@@ -287,3 +287,30 @@ The confirmation also applies when the program waits for input and does
 not redraw. Entry points are FloFile double-click and run in FloTerm/TVOS.
 These are agreed user-facing requirements; the execution backend and its
 technical implementation plan still require agreement before coding.
+
+DOS COM execution backend (2026-12-03)
+
+The author approved implementation of the agreed text stage. A software
+interpreter executes a bounded instruction slice and intercepts DOS/BIOS text
+services. The 16-bit guest never executes directly on the protected-mode host
+CPU. Its private 64 KiB arena is checked on every guest memory reference.
+This preserves GUI responsiveness and makes pause/resume independent of the
+DOS program's own cooperation. Unsupported instructions/interrupts and invalid
+memory/division stop the guest with a native System message. Unsupported DOS
+services return carry/error 1; host files are not exposed through DOS handles.
+
+The kernel is still fixed at 256 sectors. The separately linked interpreter
+is assembled by calendarsys.asm immediately after the fixed 16-sector calendar,
+into reserved image sectors 453..479. Sector 480 and later settings/FSM3 data
+are preserved. The ATA loader reads the extension from the BIOS boot drive
+into 0x900000. State at 0x904000, screen at 0x905000 and guest arena at 0x910000
+are below existing Itge buffers and above Paint undo. These ranges are already
+included in hibernation; the extension also joins the build fingerprint.
+No build.bat change or external compiler/library is required.
+
+The logical screen is 80x25; the native 16x32 font gives a 48x14 viewport.
+Horizontal and vertical native scrollbars reveal the remaining screen. Text
+updates are batched per execution slice and use the shared retained renderer.
+The minimized program keeps a native restore button and consumes no execution
+slices. Existing host applications retain their own state while the guest runs.
+This is an initial compatibility subset, not a complete IBM PC/DOS emulator.

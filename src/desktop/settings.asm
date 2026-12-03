@@ -1437,6 +1437,11 @@ clock_covered:
 
 ; Каждые полсекунды: минута сменилась - подправить часы (если их ничто не закрывает)
 clock_tick:
+    cmp byte [com_active], 0
+    je .not_com
+    cmp byte [com_paused], 0
+    je .r
+.not_com:
     cmp byte [pw_open], 0
     jne .r
     cmp byte [tv_active], 0

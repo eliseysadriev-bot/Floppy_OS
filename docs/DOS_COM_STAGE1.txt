@@ -1,0 +1,83 @@
+DOS COM text compatibility: first stage
+
+Status
+The author approved implementation on 2026-12-03. Existing DOS COM programs
+come before a future native Floppy COM ABI. This stage implements a useful
+text-only subset; arbitrary DOS applications are not guaranteed to run.
+
+Launch and control
+Double-click a .com file in FloFile, including search results, or use:
+run hello.com
+run hello.com one two
+FloTerm and TVOS use their current disk and folder. Filename lookup follows
+the existing FSM3 rules; the COM suffix is recognized without case sensitivity.
+One guest can run at a time. A second launch does not replace its state.
+
+The application is full-screen, with File and Help and the normal 16x32 host
+font. The logical DOS display is 80 columns by 25 rows, black on white.
+Scrollbars reveal the full display. Their track/thumb use the hand cursor,
+including during a drag outside the track. Minimize pauses execution; the
+native filename button at the bottom right restores the program.
+File > Exit and Ctrl+E open the ordinary System Cancel/OK confirmation.
+Waiting for input or displaying an intro does not bypass this confirmation.
+There is no Close immediately command. Normal DOS exit returns automatically
+without a finished-output window. The host UI follows its selected language;
+guest output is not translated. Help hints remain English like other apps.
+
+Guest model
+8086 register state, checked private 64 KiB memory, PSP at segment 1000h,
+entry 1000h:0100h, stack FFFEh with zero return address, initial CS=DS=ES=SS.
+The image must be nonempty and at most FF00h bytes. DOS command-tail length
+includes its initial space: up to 125 argument bytes plus that space, then CR.
+Oversize arguments are rejected rather than overwriting the program at 100h.
+
+Supported instruction families include byte/word MOV (register, immediate,
+memory, segment), LEA, XCHG, ADD/ADC/SUB/SBB/CMP/AND/OR/XOR/TEST, INC/DEC,
+NOT/NEG/MUL/IMUL/DIV/IDIV, PUSH/POP and flags, CBW/CWD, near CALL/JMP/RET,
+short conditional branches, LOOP/LOOPE/LOOPNE/JCXZ, shifts/rotates, strings
+and bounded REP, segment overrides and arithmetic/direction carry flags.
+This is a subset: far control transfers, 186+/386 prefixes, port I/O,
+interrupt handlers and direct hardware/video-memory access are unsupported.
+
+DOS INT 21h services
+00h/4Ch terminate; 01h read/echo; 02h write character; 06h direct console;
+07h/08h read without echo; 09h dollar-terminated output; 0Ah buffered line
+input with Backspace/Enter; 0Bh input status; 19h default drive; 30h version;
+40h stdout/stderr writes only; 62h PSP segment. INT 20h terminates as well.
+Other DOS calls return CF=1, AX=1 (unsupported service), without host disk I/O.
+
+BIOS text services
+INT 10h: 00h mode 3 clear only, 01h cursor shape accepted, 02h/03h cursor
+position, 0Eh teletype, 0Fh mode query. INT 16h: 00h/10h wait/read key and
+01h/11h peek/status. Basic ASCII keys and arrow/navigation scan pairs are
+supported. Guest color attributes, alternate code pages, graphics, EXE,
+DOS disk files, FAT mounting and complete BIOS/DOS compatibility are future
+work. Unsupported instructions/interrupts, memory bounds violations and
+invalid division stop the guest in a native System message, retaining host
+control. Infinite loops yield after a fixed instruction budget each tick.
+
+Implementation layout
+src/apps/doscom/doscom.asm: loader, native host view and controls.
+src/apps/doscom/interpreter.asm: interpreter and DOS/BIOS services.
+src/include/comabi.inc: fixed extension entry points and memory map.
+calendarsys.asm links a separate 27-sector section after its unchanged 8 KiB
+calendar module. Image sectors 453..479 hold it; settings start at 480 and
+FSM3 starts at 512. The ATA boot loader for the extension checks the boot
+drive and preserves filesystem mount state. Hibernation fingerprints and
+saves the extension, guest state and private memory in existing saved ranges.
+
+Verification
+Run python tools/tests/doscom_qemu.py (Python 3, Pillow, NASM, QEMU).
+Optional NASM/QEMU environment variables override executable locations.
+The test builds in a temporary directory, clones pm.img and writes fixtures
+only into that clone. It checks print/input/exit, arithmetic flags, memory
+addressing, stack/call/return, shifts/multiply/divide, REP strings, PSP and
+argument bounds, all launch routes, pause/resume, System confirmation,
+invalid address/divide-by-zero, native press cancellation, scrollbars,
+Russian UI, buffered input and BIOS scan pairs. Screenshots remain in the
+reported test directory. The source image SHA-256 must remain unchanged.
+
+Additional integration checks
+A paused guest was saved through native hibernation, QEMU was restarted and
+the private memory/register state resumed without executing while paused.
+The restore control was also checked after a direct FloFile repaint.

@@ -1038,6 +1038,13 @@ fx_open_result:
     movzx eax, word [esi+24]
     mov [fs3_folder_id], eax
     mov byte [fx_focus], 0
+    mov al, [fl_disk]
+    xor edx, edx
+    call com_try_open
+    jc .notcom
+    stc
+    ret
+.notcom:
     movzx eax, word [esi+26]
     dec eax
     call fx_protected

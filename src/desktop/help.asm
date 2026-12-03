@@ -376,3 +376,12 @@ hp_calc     db "Click the buttons", 0
 hp_cal      db "The current month", 0
             db "Today - black square", 0
             db 0
+
+; DOS COM uses the same full-screen Help position and short English hints.
+com_help_text:
+    mov esi, hp_com
+    ret
+hp_com db "Text DOS COM programs (8086).",0
+       db "Use scrollbars to view the screen.",0
+       db "Minimize pauses the program.",0
+       db 0
