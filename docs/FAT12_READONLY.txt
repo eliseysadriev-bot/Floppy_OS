@@ -9,7 +9,7 @@ Input disk I: workflow
 1. Close QEMU before changing the host input folder.
 2. Put files in the exchange folder beside run.bat/run.sh.
 3. Start run.bat or run.sh. The build launchers use the same common launcher.
-4. Open disk I: in FloFile. QEMU exports exchange directly as FAT12.
+4. Open disk I: in FloFile, then downloads. It contains all of exchange.
 5. Use Copy, open an FSM3 destination such as C: or O:, and use Paste.
 
 No transfer.bat, image generation, Python, PowerShell, NASM or external FAT
@@ -34,7 +34,8 @@ Supported media and limits
 and a fixed FAT12 root directory of up to 4096 entries.
 Raw superfloppy and one type-01 primary MBR partition are supported.
 The standard launcher uses QEMU's roughly 31.5 MiB partitioned FAT12 view.
-The native catalog can expose at most 1024 files and directories in total.
+The native catalog has 1024 slots. I: reserves one for downloads, allowing
+1023 imported files/directories. Other FAT12 disks retain all 1024 slots.
 Files can be copied up to 4 MiB; direct application reads are limited to
 262143 bytes, and each application retains its own format/size limits.
 Names use DOS 8.3 aliases. Long-name entries are skipped. Prefer short ASCII
@@ -73,3 +74,18 @@ The test uses disposable files/images, not the user's exchange folder.
 
 QEMU VVFAT reference
 https://www.qemu.org/docs/master/system/qemu-block-drivers.html#virtual-fat-disk-images
+
+
+I: downloads view
+The root of input disk I: contains one synthetic read-only directory named
+downloads. All validated host records are shown beneath it, including nested
+folders. Native directory IDs and parent links are shifted together. This
+changes the guest view only; no host files are moved or renamed. The folder
+name is a native catalog label, so it remains downloads despite FAT 8.3 limits.
+Other FAT12 disks retain their ordinary root layout. Empty input still shows
+an empty downloads directory. Volumes exceeding the I: slot limit fail
+closed, with no writes to the host folder.
+
+The first 4 KiB of the reserved FAT12 extension hold the FAT reader. Native
+COM compatibility helpers share the remaining space starting at sector 491,
+loaded at 0x941000. The full 29-sector range remains fingerprinted for resume.

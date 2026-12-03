@@ -47,6 +47,7 @@ MODSIZE equ 16
 CAL_OFFSET equ 437 * 512
 %include "src/apps/doscom/doscom.asm"
 %include "src/filesystems/fat12/fat12.asm"
+%include "src/apps/doscom/compat.asm"
 section .tail start=38400 align=1
 times HB_VOLUME_BYTES - CAL_OFFSET - (512-437)*512 db 0
 dd HB_LAYOUT_MAGIC

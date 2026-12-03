@@ -84,6 +84,11 @@ g_load:
     movzx eax, word [edi]
 .r: ret
 g_store:
+    cmp edi, COM_FONT
+    jb .write
+    cmp edi, COM_FONT+1024
+    jb g_bad
+.write:
     mov [edi], al
     cmp byte [g_width], 0
     je .r
@@ -95,6 +100,28 @@ g_address:
     shl edx, 4
     add eax, edx
     movzx ebx, byte [g_width]
+    cmp eax, 0x90000
+    jb .normal
+    cmp eax, 0xA0000
+    jae .normal
+    mov edx, eax
+    add edx, ebx
+    cmp edx, 0xA0000
+    jae g_bad
+    sub eax, 0x90000
+    lea edi, [COM_EXTRA+eax]
+    ret
+.normal:
+    cmp eax, 0xFFA6E
+    jb .video
+    mov edx, eax
+    add edx, ebx
+    cmp edx, 0xFFA6E+1024
+    jae g_bad
+    sub eax, 0xFFA6E
+    lea edi, [COM_FONT+eax]
+    ret
+.video:
     cmp byte [g_video], 0x13
     jne .ram
     cmp eax, 0xA0000
@@ -285,10 +312,11 @@ g_pop:
 
 g_slice:
     mov [g_slice_sp], esp
+    call comx_tick
     mov dword [g_budget], 2000
     cmp byte [g_video], 0x13
     jne .next
-    mov dword [g_budget], 20000
+    mov dword [g_budget], 200000
 .next:
     cmp byte [g_wait], 0
     jne .done
@@ -522,7 +550,7 @@ g_slice:
     ja g_bad
     movzx eax, word [G_ES+eax*2]
     mov edi, [g_rm]
-    mov [edi], ax
+    call g_store
     jmp .next
 .putseg:
     mov ebx, [g_reg]
@@ -547,7 +575,7 @@ g_slice:
     jne g_bad
     call g_pop
     mov edi, [g_rm]
-    mov [edi], ax
+    call g_store
     jmp .next
 .xchgax:
     mov byte [g_width], 1
@@ -757,6 +785,24 @@ g_slice:
     cmp eax, 0xD3
     jbe .shift
 .before_shift:
+    cmp eax, 0x69
+    je .imulimm
+    cmp eax, 0x6B
+    je .imulimm
+    cmp eax, 0xC4
+    je .farload
+    cmp eax, 0xC5
+    je .farload
+    cmp eax, 0x60
+    je .pushall
+    cmp eax, 0x61
+    je .popall
+    cmp eax, 0xCF
+    je .iret
+    cmp eax, 0xC0
+    je .shift
+    cmp eax, 0xC1
+    je .shift
     cmp eax, 0xE4
     jb .notport
     cmp eax, 0xE7
@@ -821,6 +867,17 @@ g_slice:
     cmp eax, 0xFE
     jae .group45
     jmp .flagsop
+.imulimm:call comx_imul
+    jmp .next
+.farload:call comx_farload
+    jmp .next
+.pushall:call comx_pushall
+    jmp .next
+.popall:call comx_popall
+    jmp .next
+.iret:call comx_iret
+    call comx_tick
+    jmp .next
 .port:call g_video_port
     jmp .next
 .pushseg:shr eax, 3
@@ -946,6 +1003,10 @@ g_slice:
     or [G_FL], ax
     jmp .next
 .flagsop:
+    cmp eax, 0xFA
+    je .cli
+    cmp eax, 0xFB
+    je .sti
     cmp eax, 0xF8
     je .clc
     cmp eax, 0xF9
@@ -957,6 +1018,10 @@ g_slice:
     cmp eax, 0xFD
     je .std
     jmp g_bad
+.cli:and word [G_FL], ~0x200
+    jmp .next
+.sti:or word [G_FL], 0x200
+    jmp .next
 .clc:and word [G_FL], ~1
     jmp .next
 .stc:or word [G_FL], 1
@@ -1127,6 +1192,14 @@ g_slice:
     mov [g_dst], edi
     call g_load
     mov ecx, 1
+    cmp byte [g_op], 0xC1
+    ja .normalcount
+    push eax
+    call g_fetch
+    mov ecx, eax
+    pop eax
+    jmp .shiftcount
+.normalcount:
     test byte [g_op], 2
     jz .shiftcount
     movzx ecx, byte [G_CX]
@@ -1276,6 +1349,12 @@ g_interrupt:
     je .bioskey
     jmp g_bad
 .dos:
+    cmp byte [G_AX+1], 0x25
+    je comx_dos
+    cmp byte [G_AX+1], 0x35
+    je comx_dos
+    cmp byte [G_AX+1], 0x2C
+    je comx_dos
     mov al, [G_AX+1]
     cmp al, 0
     je c_finish

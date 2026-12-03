@@ -274,6 +274,13 @@ f12_mount:
     jc .invalid
     jmp .queue
 .catalogdone:
+    cmp byte [f12_drive], 2
+    jne .ready
+    ; I: exposes host input under one native-length display directory.
+    cmp dword [f12_count], 1023
+    ja .invalid
+    call f12_input_root
+.ready:
     mov byte [f12_ready], 1
 .valid:clc
     ret
@@ -281,6 +288,37 @@ f12_mount:
 .invalid:
     mov byte [f12_ready], 0
     stc
+    ret
+
+ ; Wrap only the reserved input disk; other FAT12 disks retain their roots.
+; Raw FAT validation finishes before this synthetic read-only directory exists.
+f12_input_root:
+    mov ecx, [f12_count]
+    shl ecx, 4
+    lea esi, [F12_CAT+ecx*4-4]
+    lea edi, [esi+64]
+    std
+    rep movsd
+    cld
+    mov edi, F12_CAT
+    xor eax, eax
+    mov ecx, 16
+    rep stosd
+    mov dword [F12_CAT], 'down'
+    mov dword [F12_CAT+4], 'load'
+    mov byte [F12_CAT+8], 's'
+    mov byte [F12_CAT+24], 2
+    mov ecx, [f12_count]
+    mov edi, F12_CAT+64
+.parents:
+    test ecx, ecx
+    jz .done
+    inc word [edi+26]
+    add edi, 64
+    dec ecx
+    jmp .parents
+.done:
+    inc dword [f12_count]
     ret
 
 ; Checked logical sector -> current physical volume. Does not write any media.
@@ -814,4 +852,4 @@ f12_read:
     pop ebx
     stc
     ret
-times F12_BYTES-($-$$) db 0
+times 4096-($-$$) db 0

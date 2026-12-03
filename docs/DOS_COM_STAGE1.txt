@@ -39,7 +39,8 @@ NOT/NEG/MUL/IMUL/DIV/IDIV, PUSH/POP and flags, CBW/CWD, near CALL/JMP/RET,
 short conditional branches, LOOP/LOOPE/LOOPNE/JCXZ, shifts/rotates, strings
 and bounded REP, segment overrides and arithmetic/direction carry flags.
 This is a subset: far control transfers, 186+/386 prefixes, port I/O,
-interrupt handlers and general hardware access are unsupported. The isolated
+general hardware access is unsupported. Only the private virtual interrupt
+handlers described below are implemented. The isolated
 A0000h..AFFFFh VGA aperture and a small set of virtual ports are described below.
 
 DOS INT 21h services
@@ -106,15 +107,15 @@ implemented. Such unsupported calls stop in the ordinary System dialog.
 IN/OUT byte/word instructions emulate only DAC ports 3C7h/3C8h/3C9h and reads
 of 3DAh retrace bit 3. Retrace is a bounded polling approximation, not a
 cycle-accurate VGA clock. Unrelated ports, VGA registers, Mode X, audio,
-mouse-driver interrupts, timer services and complete DOS games are not
-provided. Guest I/O never executes against the host hardware.
+mouse-driver interrupts, full timer hardware and complete DOS compatibility
+are not provided. Guest I/O never executes against the host hardware.
 
 Writes/read references in the VGA aperture mark its view for refresh. The
 renderer converts the indexed image in RAM and uses the existing retained
 screen comparison, so only changed host pixels are uploaded. An unchanged
 intro does not force continuous desktop redraws. File/Help overlays, System
 confirmation, pause/minimize and restore retain their normal native behavior.
-Graphics slices have a bounded 20000-instruction budget; text keeps 2000.
+Graphics slices have a bounded 200000-instruction budget; text keeps 2000.
 
 Memory layout
 COM state/title at 0x904000, text screen at 0x905000, guest RAM at 0x910000,
@@ -133,3 +134,49 @@ The ordinary doscom_qemu.py suite checks text regressions separately.
 
 VGA register reference
 https://www.scs.stanford.edu/15wi-cs140/pintos/specs/freevga/vga/portidx.htm
+
+
+Snake compatibility stage (2026-12-03)
+The author approved completing startup and control of the supplied Snake COM.
+Additional instructions: 69h/6Bh signed immediate IMUL, C0h/C1h immediate
+shifts/rotates, PUSHA/POPA, LDS/LES, CLI/STI and IRET for an active virtual IRQ.
+Signed IMUL reports 16-bit overflow through CF/OF. Far-pointer loads validate
+all four bytes before reading. CLI/STI modify guest flags only.
+
+DOS AH=25h/35h manage private vectors 09h and 1Ch only. Targets must resolve
+inside the private guest code arena; the default vector points to an IRET
+stub in the guest PSP. No real host interrupt vectors are exposed or changed.
+A host BIOS-rate tick schedules virtual INT 1Ch, coalescing overdue events.
+Virtual IRQ nesting is bounded to one handler. IRET restores guest CS/IP/flags
+from the checked private stack. A stuck handler still yields to native UI.
+DOS AH=2Ch supplies RTC UTC hours/minutes/seconds, with hundredths set to zero.
+
+Native key events generate virtual make/break scancodes for the private IRQ09
+handler. IN 60h reads the latched guest scancode; OUT 20h with AL=20h acknowledges
+the virtual PIC only. A 16-entry queue and a six-tick synthetic release keep
+key state bounded. This is an input approximation, not complete PC keyboard
+hardware or exact physical key-release timing. BIOS keyboard services retain
+their prior behavior. Other ports and arbitrary interrupt hooks remain blocked.
+
+Guest physical 90000h..9FFFFh maps to a separate private 64 KiB frame buffer
+at host 0x960000. F000:FA6E exposes a private copy of the first 128 BIOS 8x8
+font characters at 0x971000. Guest font writes stop in System; host ROM is
+never a writable guest pointer. Both are reset per program and lie inside
+the existing hibernation snapshot. Code fetch remains limited to guest code.
+
+Extra native helper code starts at 0x941000 in reserved sectors 491..511,
+sharing the FAT12 extension load range. The COM loader validates both F12R
+and FCX1 signatures before starting a program. COM sectors 453..479, settings 480..482,
+FSM3 sector 512 and all binary sizes remain fixed. The full shared extension
+is covered by the existing build fingerprint.
+
+Tests
+python tools/tests/doscom_compat_qemu.py covers added instructions, overflow,
+private RAM, font reads/write rejection, vector validation, virtual keyboard
+and timer interrupts, DOS time and native exit. Existing text, graphics and
+FAT12 suites remain separate regressions.
+python tools/tests/snake_qemu.py [path-to-snake.com] performs the optional real
+game check using a user-supplied binary. No third-party game is bundled.
+The checked version starts, advances, accepts right/up/left and returns to
+I:\downloads when Esc is pressed. This does not claim all DOS games work.
+Tested Snake SHA256: 219bd7c706d49eed7563f2137c3dddc29d8c1e231600631c150731d61106cb6e

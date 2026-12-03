@@ -352,3 +352,16 @@ fat12.img files are preserved and no longer attached by these launchers.
 Restart QEMU after changing exchange. The installer offers C:/O: only and
 C-primary setup clears O: only, never the input disk I:.
 This supersedes the earlier F:/transfer.bat/image-generation workflow.
+
+
+2026-12-03: downloads and supplied Snake COM
+I: now presents all host exchange contents beneath a synthetic downloads
+directory. Only the validated guest catalog is wrapped; host files stay put.
+The author also approved completing compatibility for the supplied Snake.
+Added selected 186 instructions, private IRQ09/1C vectors and IRET, simulated
+keyboard/PIC access, DOS time, a private 64 KiB buffer for segment 9000h and
+a protected private BIOS font copy. Native helpers share the reserved FAT12
+extension at 0x941000. Existing image offsets and module sizes are unchanged.
+Real-game checks cover startup, timer-driven motion, arrows and Esc return.
+The third-party game binary is not included in the repository. See the COM
+document for the tested hash and limits of the input/timer approximation.

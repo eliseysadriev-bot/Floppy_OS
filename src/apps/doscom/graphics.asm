@@ -156,14 +156,19 @@ g_video_palette:
 
 ; IN/OUT byte/word, DX or immediate port. Only virtual VGA DAC/status ports.
 g_video_port:
-    cmp byte [g_video], 0x13
-    jne g_bad
     movzx edx, word [G_DX]
     cmp byte [g_op], 0xEC
     jae .portready
     call g_fetch
     mov edx, eax
 .portready:
+    cmp edx, 0x60
+    je .allowed
+    cmp edx, 0x20
+    je .allowed
+    cmp byte [g_video], 0x13
+    jne g_bad
+.allowed:
     mov ecx, 1
     test byte [g_op], 1
     jz .bytes
@@ -186,6 +191,12 @@ g_video_port:
     ret
 
 g_port_write:
+    cmp edx, 0x20
+    jne .dac
+    cmp al, 0x20
+    jne g_bad
+    ret
+.dac:
     cmp edx, 0x3C7
     je .readindex
     cmp edx, 0x3C8
@@ -215,6 +226,11 @@ g_port_write:
     ret
 
 g_port_read:
+    cmp edx, 0x60
+    jne .video
+    mov al, [x_scan]
+    ret
+.video:
     cmp edx, 0x3DA
     je .status
     cmp edx, 0x3C7

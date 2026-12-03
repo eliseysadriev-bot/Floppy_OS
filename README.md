@@ -84,7 +84,7 @@ See the LICENSE file for license information.
 ### Input files from Windows or Linux
 
 Close QEMU, put files in `exchange`, then start `run.bat` or `run.sh`.
-FloFile shows them on **I:** as read-only FAT12. Copy individual files to C:
+FloFile shows them in **I:\downloads** on read-only FAT12. Copy individual files to C:
 or O: to keep them in FSM3. No transfer script or generated input image is
 needed. Restart QEMU after changing the host folder. The old `disk_i.img`
 is preserved but is no longer attached by the standard launchers.

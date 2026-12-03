@@ -60,6 +60,10 @@ c_open:
 .load:
     pop esi
     pop eax
+    cmp dword [F12_CODE], 'F12R'
+    jne .loadfailed
+    cmp dword [COMX_CODE], 'FCX1'
+    jne .loadfailed
     cmp byte [com_active], 0
     jne .busy
     call fs_setdisk
@@ -111,6 +115,7 @@ c_open:
 .tailend:
     mov [COM_MEMORY+0x80], cl
     mov byte [edi], 13
+    call comx_init
     mov edi, COM_SCREEN
     mov al, ' '
     mov ecx, 2000
@@ -211,6 +216,8 @@ c_key:
     jae .r
     call c_bios_key
     mov [c_input], ax
+    call comx_key
+    mov ax, [c_input]
     cmp byte [g_wait], 0
     je .queue
     mov byte [G_AX], al
