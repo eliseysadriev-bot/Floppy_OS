@@ -5,32 +5,40 @@ Read files from a FAT12 exchange disk and copy them to native FSM3 volumes.
 FSM3 remains the system filesystem. FAT12 is read-only at both UI and ATA
 write boundaries. This does not provide complete DOS compatibility.
 
-Windows workflow
-1. Close QEMU before updating the exchange image.
-2. Put files in the exchange folder beside transfer.bat.
-3. Run transfer.bat. It creates or rebuilds fat12.img from that folder.
-4. Start run.bat (run.sh also attaches an existing fat12.img).
-5. Open the added disk in FloFile, normally F:. Existing virtual disk
-   letters are retained, so the exchange disk may receive another letter.
-6. Use Copy, open an FSM3 destination such as C:, and use Paste.
+Input disk I: workflow
+1. Close QEMU before changing the host input folder.
+2. Put files in the exchange folder beside run.bat/run.sh.
+3. Start run.bat or run.sh. The build launchers use the same common launcher.
+4. Open disk I: in FloFile. QEMU exports exchange directly as FAT12.
+5. Use Copy, open an FSM3 destination such as C: or O:, and use Paste.
 
-The input files stay on the host. Rebuilding fat12.img replaces its contents
-with the current exchange folder. A mounted image is locked and rejected.
-Only an existing 8 MiB image with this tool's FLOPPY OEM marker is replaced.
-No Python, NASM or external FAT utility is required for transfer.bat.
-The build scripts are unchanged: use run.bat to launch with the exchange disk.
+No transfer.bat, image generation, Python, PowerShell, NASM or external FAT
+utility is required to export the folder. QEMU supplies its read-only VVFAT
+backend with FAT type 12. The IDE device uses a temporary snapshot layer
+because current QEMU requires a writable top node for an IDE hard disk;
+changes to that layer are discarded. The host directory backend remains
+read-only, and Floppy independently blocks writes to recognized FAT media.
+Restart QEMU after adding, changing or removing host files; the directory
+is not a live synchronization channel. Do not edit the exported folder while
+QEMU is using it.
+
+C: and O: remain native FSM3 volumes. I: is reserved for input and is not
+an installation target. Choosing C: as the primary disk clears O: only.
+The old disk_i.img and fat12.img files are preserved but ignored by the
+standard launchers. An optional dos.img remains attached as the fourth IDE
+device for the existing DOS boot option; it is unrelated to exchange.
 
 Supported media and limits
 512-byte logical sectors, power-of-two clusters of 1..64 sectors,
 1 or 2 matching FAT copies, 1..4084 data clusters, up to 32 FAT sectors,
 and a fixed FAT12 root directory of up to 4096 entries.
 Raw superfloppy and one type-01 primary MBR partition are supported.
-The helper generates an 8 MiB raw image with 4 KiB clusters and 512 root slots.
+The standard launcher uses QEMU's roughly 31.5 MiB partitioned FAT12 view.
 The native catalog can expose at most 1024 files and directories in total.
 Files can be copied up to 4 MiB; direct application reads are limited to
 262143 bytes, and each application retains its own format/size limits.
-Names use DOS 8.3 aliases. Long-name entries are skipped; the Windows helper
-requires ASCII 8.3 file names and directory names of up to eight characters.
+Names use DOS 8.3 aliases. Long-name entries are skipped. Prefer short ASCII
+file names and directory names when exchanging files through QEMU VVFAT.
 FAT modification dates are converted to native minute precision; the native
 year field is limited to 2020..2035 and years outside that range are clamped.
 FAT16/FAT32, extended partitions, FAT writes, long-name support and recursive
@@ -41,7 +49,7 @@ Geometry and media bounds are checked before catalog publication. FAT mirrors,
 packed 12-bit entries, file chain length, directory cycles, crosslinks and
 ambiguous duplicate short names are checked. Recognized damaged FAT media
 is kept read-only and never treated as a blank volume for automatic formatting.
-Do not replace an attached exchange image while the guest is running.
+Do not change the exported host directory while the guest is running.
 
 Boot layout
 Calendar occupies sectors 437..452. DOS COM extension occupies 453..479.
@@ -58,5 +66,10 @@ python tools/tests/doscom_qemu.py checks the existing bounded COM interpreter.
 Test scripts require Python 3, Pillow, NASM and QEMU. Source pm.img is never
 modified by these tests. FAT fixture bytes must remain unchanged after testing.
 
-python tools/tests/transfer_windows.py checks the Windows helper with disposable
-files, including invalid-name and locked-image rejection.
+python tools/tests/input_qemu.py checks the actual launcher in a path with
+spaces, direct folder export as I:, native Copy/Paste and installer exclusion.
+The test uses disposable files/images, not the user's exchange folder.
+
+
+QEMU VVFAT reference
+https://www.qemu.org/docs/master/system/qemu-block-drivers.html#virtual-fat-disk-images

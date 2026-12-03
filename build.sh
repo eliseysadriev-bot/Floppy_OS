@@ -16,12 +16,5 @@ nasm -f bin src/apps/floitge/itgesys.asm -o itgesys.bin || { echo "Ошибка 
 nasm -f bin src/apps/flocalendar/calendarsys.asm -o calendarsys.bin || { echo "Ошибка сборки calendarsys.asm (FloCalendar.sys)"; exit 1; }
 cat boot.bin kernel32.bin calcsys.bin textsys.bin paintsys.bin filesys.bin boilsys.bin itgesys.bin calendarsys.bin > pm.img
 
-# пустые диски по 1 МБ (создаются один раз, файлы на них сохраняются)
-for d in disk_o.img disk_i.img; do
-    [ -f "$d" ] || dd if=/dev/zero of="$d" bs=1M count=1 status=none
-done
-
-qemu-system-i386 \
-    -drive file=pm.img,format=raw,if=ide,index=0 \
-    -drive file=disk_o.img,format=raw,if=ide,index=1 \
-    -drive file=disk_i.img,format=raw,if=ide,index=2
+# Use the common launcher: I: is the read-only FAT12 input folder.
+exec bash ./run.sh

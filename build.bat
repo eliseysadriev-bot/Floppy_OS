@@ -32,21 +32,10 @@ if errorlevel 1 goto err
 "%N%" -f bin src\apps\flocalendar\calendarsys.asm -o calendarsys.bin
 if errorlevel 1 goto err
 copy /b boot.bin + kernel32.bin + calcsys.bin + textsys.bin + paintsys.bin + filesys.bin + boilsys.bin + itgesys.bin + calendarsys.bin pm.img >nul
-if not exist disk_o.img call :mkdisk disk_o.img
-if not exist disk_i.img call :mkdisk disk_i.img
-set "D3="
-if exist dos.img set "D3=-drive file=dos.img,format=raw,if=ide,index=3"
-"%Q%" -drive file=pm.img,format=raw,if=ide,index=0 -drive file=disk_o.img,format=raw,if=ide,index=1 -drive file=disk_i.img,format=raw,if=ide,index=2 %D3%
-if errorlevel 1 pause
-exit /b
-:mkdisk
-rem empty 64 MB disk (made once, files on it are kept between builds)
-fsutil file createnew %1 67108864 >nul
-if exist %1 exit /b
-echo times 64 * 1048576 db 0 > _zero.asm
-"%N%" -f bin _zero.asm -o %1
-del _zero.asm
-exit /b
+rem Use the common launcher so I: always exports the exchange folder.
+set "QEMU=%Q%"
+call run.bat
+exit /b %errorlevel%
 :nonasm
 echo Error: NASM was not found.
 pause

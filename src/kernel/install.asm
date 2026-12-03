@@ -1,5 +1,5 @@
 ; Установка Floppy 1.1 на другой диск. Подключается из kernel32.asm
-; Показывается при запуске, пока Floppy не стоит ни на диске O, ни на диске I (там в секторе 313 лежит FloFile.sys с признаком FSYS).
+; Disk I is reserved for read-only FAT12 input and is never an install target.
 ; Управление мышью, стрелками и Enter. Шаги: приветствие, выбор диска, "всё сотрётся?", копирование, перезагрузка.
 IST_DIR equ 0x3F0000                    ; FSM3 catalog snapshot (64 KiB)
 IST_MAP equ 0x3E0000                    ; source directory ID -> destination ID (words)
@@ -33,7 +33,7 @@ ist_check:
     cmp dword [DATA_BUF], 'FSYS'
     je .r                               ; уже установлено
 .n: inc ebx
-    cmp ebx, 3
+    cmp ebx, 2
     jb .l
     mov byte [d2_ist], 1
     mov byte [ist_st], 1
@@ -323,7 +323,7 @@ ist_disks:
     mov [ist_dk + eax], bl
     inc byte [ist_ndk]
 .n: inc ebx
-    cmp ebx, 3
+    cmp ebx, 2
     jb .l
     ret
 
@@ -511,7 +511,8 @@ ist_run:
     mov esi, s_ist_dsk
     jmp ist_fail
 
-; C главный: на дисках O и I стираем систему (первые 512 секторов) и делаем новую пустую файловую систему
+; C is primary: clear and format O only, never the input disk I.
+
 ist_runc:
     mov byte [ist_st], 4
     mov dword [ist_pct], 0
@@ -543,11 +544,11 @@ ist_runc:
     call fs3_format
     jc .err
 .nd:movzx eax, byte [ist_ci]
-    imul eax, 50
+    imul eax, 100
     mov [ist_pct], eax
     call ist_bar
     inc byte [ist_ci]
-    cmp byte [ist_ci], 3
+    cmp byte [ist_ci], 2
     jb .dk
     mov dword [ist_pct], 100
     call ist_bar
@@ -1121,11 +1122,11 @@ s_ist_sm    db "the disk is too small", 0
 s_ist_full  db "the disk is full", 0
 s_ist_dsk   db "the disk can't be read", 0
 s_ist_c2    db "Disk C will be the main disk.", 0
-s_ist_c3    db "Disks O and I will be erased.", 0
+s_ist_c3    db "Disk O will be erased.", 0
 s_ist_c4    db "Continue?", 0
 s_ist_c5    db "Disk C is the main disk now.", 0
-s_ist_c6    db "Disks O and I are empty.", 0
-s_ist_cy    db "Yes - erase O and I", 0
+s_ist_c6    db "Disk O is empty.", 0
+s_ist_cy    db "Yes - erase O", 0
 s_ist_clr   db "clearing disks", 0
 s_ist_k1    db "Choose the keyboard layout:", 0
 s_ist_l1    db "Choose the language:", 0

@@ -2899,3 +2899,15 @@ provide graphics without letting guest code change physical VGA registers.
 This does not promise arbitrary DOS game compatibility, other VGA modes,
 sound or DOS file services. See docs/DOS_COM_STAGE1.txt and the dedicated
 QEMU graphics tests for supported operations and limits.
+
+
+2026-12-03: Input disk I: without a transfer script
+The author chose I: (Input) as the FAT12 exchange disk and removed the separate
+transfer.bat step. Standard run and build launchers now export the exchange
+folder through QEMU read-only VVFAT (fat:12:exchange) at IDE index 2.
+A disposable snapshot layer satisfies current QEMU IDE requirements without
+writing back to the host folder. C:/O: stay FSM3. Existing disk_i.img and
+fat12.img files are preserved and no longer attached by these launchers.
+Restart QEMU after changing exchange. The installer offers C:/O: only and
+C-primary setup clears O: only, never the input disk I:.
+This supersedes the earlier F:/transfer.bat/image-generation workflow.

@@ -34,7 +34,8 @@ It's entirely up to you. I just don't want this project to remain in the shadows
 
 ## System
 
-- FSM3 on the three main disks and on virtual disks
+- FSM3 on C:, O: and virtual disks
+- Read-only FAT12 input disk I: mapped automatically from the host exchange folder
 - Support for files, folders, and nested directories
 - Multi-block file storage in FSM3
 - Three main disks: C, O, and I
@@ -78,3 +79,13 @@ See the LICENSE file for license information.
 <img width="600" height="400" alt="image" src="https://github.com/user-attachments/assets/fa39764a-38b6-4906-b745-30efbc679907" />
 <img width="410" height="360" alt="image" src="https://github.com/user-attachments/assets/380b4790-a72e-40dc-aa8b-8a67c3fc2e93" />
 <img width="510" height="370" alt="image" src="https://github.com/user-attachments/assets/ce33a7a7-649e-4e4f-97c1-53fcc26968dc" />
+
+
+### Input files from Windows or Linux
+
+Close QEMU, put files in `exchange`, then start `run.bat` or `run.sh`.
+FloFile shows them on **I:** as read-only FAT12. Copy individual files to C:
+or O: to keep them in FSM3. No transfer script or generated input image is
+needed. Restart QEMU after changing the host folder. The old `disk_i.img`
+is preserved but is no longer attached by the standard launchers.
+See [FAT12 input disk](docs/FAT12_READONLY.txt) for limits and details.
