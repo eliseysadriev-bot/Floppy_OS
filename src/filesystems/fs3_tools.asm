@@ -23,6 +23,8 @@ fs3_tools_visible:
 
 ; EDI -> 64 KiB caller buffer. Mount and complete integrity scan first.
 fs3_tools_snapshot:
+    cmp byte [fs_state], 6
+    je fat12_snapshot
     pushad
     mov [fs3_tools_dst], edi
     call fs3_catalog_count
@@ -138,6 +140,20 @@ fs3_tools_delete:
 ; Only the exact chain is checked again; the whole catalog is not rescanned
 ; for each search candidate. No writer runs concurrently with this call.
 fs3_tools_stream:
+    cmp byte [fs_state], 6
+    jne .fsm3
+    cmp eax, [f12_count]
+    jae .fat_bad
+    call fat12_record
+    mov esi, edi
+    call fat12_open
+    jc .fat_bad
+    mov [fs3sr_left], eax
+    clc
+    ret
+.fat_bad:stc
+    ret
+.fsm3:
     pushad
     mov byte [fs3sr_active], 0
     call fs3_dir_read

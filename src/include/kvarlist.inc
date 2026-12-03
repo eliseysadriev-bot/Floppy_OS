@@ -85,3 +85,7 @@ KVB pr_min, 0
 KVD pa_fs3parent, 0
 KVD it_fs3parent, 0
 KVD fclip_parent, 0
+
+; Mounted filesystem and physically read-only FAT media.
+KVB fs_state, 2
+KVD fat_ro_mask, 0

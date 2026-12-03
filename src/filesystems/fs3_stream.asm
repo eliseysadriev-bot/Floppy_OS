@@ -22,6 +22,16 @@
 ; open/edit an arbitrary 4MiB file. This is a backend, not complete 4MiB UI.
 
 fs3sr_open:
+    cmp byte [fs_state], 6
+    jne .fsm3
+    call fat12_open
+    jc .fat_bad
+    mov [fs3sr_left], eax
+    clc
+    ret
+.fat_bad:stc
+    ret
+.fsm3:
     pushad
     mov byte [fs3sr_active], 0
     mov [fs3sr_name], esi
@@ -89,6 +99,8 @@ fs3sr_prepare:
     ret
 
 fs3sr_next:
+    cmp byte [fs_state], 6
+    je fat12_next
     push ebx
     push ecx
     push edx

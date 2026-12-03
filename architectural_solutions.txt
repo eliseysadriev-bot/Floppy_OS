@@ -314,3 +314,18 @@ updates are batched per execution slice and use the shared retained renderer.
 The minimized program keeps a native restore button and consumes no execution
 slices. Existing host applications retain their own state while the guest runs.
 This is an initial compatibility subset, not a complete IBM PC/DOS emulator.
+
+
+2026-12-03: FAT12 read-only transfer stage
+The author approved reading FAT12 disks in FloFile and copying individual
+files to FSM3. This implements the first FAT compatibility stage and
+supersedes earlier notes that deferred all FAT recognition.
+FSM3 remains the native system filesystem. FAT12 writes, FAT16/FAT32,
+long filenames and complete DOS compatibility remain outside this stage.
+transfer.bat prepares an 8 MiB exchange image from the host exchange folder;
+run.bat/run.sh attach it as the fourth IDE disk. Existing virtual disk letters
+are retained. FloFile and terminal navigation reuse a validated synthetic
+catalog. File copying reuses FSM3 staged publication and byte/CRC checks.
+FAT12 code occupies reserved boot sectors 483..511; settings 480..482 and
+FSM3 data starting at 512 retain their existing positions.
+See docs/FAT12_READONLY.txt for workflow, limitations and verification.

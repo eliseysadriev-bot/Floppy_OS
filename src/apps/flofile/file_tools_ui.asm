@@ -89,6 +89,14 @@ fx_toolbar_x:
 fx_normal_draw:
     pushad
     cmp byte [fl_view], 0
+    je .header_done
+    movzx eax, byte [fl_disk]
+    imul eax, DT_ESZ
+    cmp byte [dtab+eax+10], 6
+    jne .header_done
+    FXTEXT 480,92,fx_fat12_s
+.header_done:
+    cmp byte [fl_view], 0
     je .disk_cards
     call fx_toolbar_x
     mov ebx, 42
@@ -1769,3 +1777,5 @@ fx_search_key db 'Ctrl+S',0
 fx_sort_key db 'Ctrl+Shift+S',0
 fx_reverse_key db 'Ctrl+Shift+R',0
 fx_empty_key db 'Ctrl+E+T',0
+
+fx_fat12_s db "FAT12: read only",0

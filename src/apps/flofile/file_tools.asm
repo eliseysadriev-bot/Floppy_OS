@@ -158,6 +158,11 @@ fx_collect:
     jbe .nextdisk
     jmp .diskerror
 .mounted:
+    cmp byte [fs_state], 6
+    jne .snapshot
+    cmp byte [fx_mode], 2
+    je .nextdisk
+.snapshot:
     mov edi, FX_CAT
     call fs3_tools_snapshot
     jc .diskerror

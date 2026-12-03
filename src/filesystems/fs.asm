@@ -142,6 +142,9 @@ lba_read:
 ; eax = сектор, ebx = откуда писать. CF = ошибка
 lba_write:
     pushad
+    movzx edx, byte [cur_drive]
+    bt dword [fat_ro_mask], edx
+    jc .f
     call lba_map
     jc .f
     mov esi, ebx
@@ -282,7 +285,7 @@ disk_init:
 .no:mov dword [dk_total + ebx * 4], 0
     mov byte [dk_present + ebx], 0
 .n: inc ebx
-    cmp ebx, 3
+    cmp ebx, 4
     jb .d
     mov byte [cur_drive], 0
     call scan_disks                     ; найти виртуальные диски
@@ -299,10 +302,36 @@ fs_mount:
     call fs_header_lba
     mov ebx, FS_HDR_BUF
     call lba_read
-    jc .out
+    jc .tryfat
     mov byte [fs_state], 4
     cmp dword [FS_HDR_BUF], FSM3_MAGIC
     je .validate
+.tryfat:
+    cmp dword [F12_CODE], 'F12R'
+    jne .notfat
+    call fat12_mount
+    jc .fat_failed
+    mov eax, [f12_clusters]
+    imul eax, [F12_STATE+36]
+    inc eax
+    mov [fs_nclus], eax
+    mov byte [fs_state], 6
+    mov byte [fs_ok], 1
+    jmp .markfat
+.fat_failed:
+    cmp byte [f12_known], 0
+    je .notfat
+    mov byte [fs_state], 4
+.markfat:
+    movzx eax, byte [cur_drive]
+    bts dword [fat_ro_mask], eax
+    jmp .out
+.notfat:
+    ; Re-read: probing the BPB must not replace the FSM3 header buffer.
+    call fs_header_lba
+    mov ebx, FS_HDR_BUF
+    call lba_read
+    jc .out
     mov edi, FS_HDR_BUF
     xor eax, eax
     mov ecx, 128
@@ -570,6 +599,8 @@ fs_setdisk:
     mov eax, [ebx + 6]
     mov [cur_size], eax
     call fs_mount
+    mov al, [fs_state]
+    mov [ebx+10], al
     cmp byte [fs_ok], 1
     jne .nofs
     mov byte [lst_st], 3
@@ -743,6 +774,12 @@ fat_free:
 
 ; Сколько кусков свободно -> eax
 fat_count_free:
+    cmp byte [fs_state], 6
+    jne .fsm3
+    mov eax, [f12_free]
+    imul eax, [F12_STATE+36]
+    ret
+.fsm3:
     push ebx
     push ecx
     push edx
@@ -824,7 +861,13 @@ dir_find:
     jne .lookup
     mov [fs3_folder_id], eax
 .lookup:
+    cmp byte [fs_state], 6
+    jne .fsm3
+    call fat12_find
+    jmp .found
+.fsm3:
     call fs3o_find
+.found:
     jc .done
     cmp byte [edi + 24], FS3_VDISK_KIND
     je .missing
@@ -881,7 +924,11 @@ dir_found_id dd 0
 %endmacro
 
 FS_PARENT_CALL file_delete, fs3_delete_root
-FS_PARENT_CALL file_read, fs3_file_read
+file_read:
+    cmp byte [fs_state], 6
+    je fat12_read
+    jmp file_read_fsm3
+FS_PARENT_CALL file_read_fsm3, fs3_file_read
 FS_PARENT_CALL file_write, fs_write_data
 FS_PARENT_CALL dir_mkdir, fs3_mkdir_root
 FS_PARENT_CALL dir_rename, fs3_rename_root
@@ -1185,11 +1232,40 @@ scan_disks:
     call fs_mount
     cmp byte [fs_ok], 1
     jne .next
+    cmp byte [fs_state], 3
+    jne .next
     call scan_dir
 .next:
     inc ebx
     cmp ebx, 3
     jb .disk
+    cmp byte [dk_present+3], 0
+    je .restore
+    mov esi, dtab+3*DT_ESZ
+    mov ecx, DT_N-3
+.free:
+    cmp byte [esi], 0
+    je .letter
+    add esi, DT_ESZ
+    loop .free
+    jmp .restore
+.letter:
+    mov al, 'F'
+.retry:
+    mov edi, dtab
+    mov ecx, DT_N
+.check:
+    cmp al, [edi]
+    je .used
+    add edi, DT_ESZ
+    loop .check
+    mov [esi], al
+    mov byte [esi+1], 3
+    jmp .restore
+.used:inc al
+    cmp al, 'Z'
+    jbe .retry
+.restore:
     pop eax
     mov [cur_letter], al
     pop eax
@@ -1367,10 +1443,10 @@ del_core:
 ; данные дисков
 cur_drive   db 0
 ata_base    dd 0
-dk_present  db 0, 0, 0
-dk_total    dd 0, 0, 0
+dk_present  db 0, 0, 0, 0
+dk_total    dd 0, 0, 0, 0
 fs_ok       db 0
-fs_state    db 2                    ; 2 blank, 3 FSM3, 4 damaged, 5 I/O
+; fs_state is exported through the append-only kernel variable ABI.
 lst_dirs    db 0
 lst_ext     dd 0                        ; какие файлы показывать: 0 - .txt и .pcf, иначе расширение (dword)
 fs_fmtbase  dd 0
@@ -1398,7 +1474,7 @@ f_ls        dd 0
 f_pass      db 0
 f_pid       db 0
 f_nameptr2  dd 0
-dt_letters  db "COI"
+dt_letters  db "COIF"
 cur_base    dd 0
 cur_size    dd 0
 cur_letter  db 'C'

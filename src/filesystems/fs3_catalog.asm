@@ -9,6 +9,18 @@
 ; fs3_dir_read: eax=entry index (0..1023), returns edi=slot in DIR_BUF,
 ; CF=0 on success. Works only after a successful FSM3 mount.
 fs3_dir_read:
+    cmp byte [fs_state], 6
+    jne .fsm3
+    cmp eax, 1024
+    jae .fat_bad
+    push eax
+    call fat12_record
+    pop eax
+    clc
+    ret
+.fat_bad:stc
+    ret
+.fsm3:
     push eax
     push ebx
     push edx
@@ -41,6 +53,12 @@ fs3_dir_read:
 ; Checks all 1024 entries; bounds check on file size, cluster and parent.
 ; Does not make damaged volumes writable or change their contents.
 fs3_catalog_count:
+    cmp byte [fs_state], 6
+    jne .fsm3
+    mov eax, [f12_count]
+    clc
+    ret
+.fsm3:
     push ebx
     push ecx
     push edx

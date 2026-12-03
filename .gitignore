@@ -4,3 +4,8 @@
 /*.lock
 /bochsout.txt
 /_zero.asm
+
+/exchange/
+
+__pycache__/
+*.pyc

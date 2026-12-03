@@ -97,6 +97,7 @@ start:
     call disk_init
     call bs_progress
     call com_load
+    call scan_disks
     call boot_main
     call hibernate_boot                 ; a valid saved session resumes directly
     call bs_progress
@@ -5613,11 +5614,29 @@ com_load:
     inc eax
     add ebx, 512
     loop .read
-    jmp .restore
+    jmp .fat
 .fail:
     ; Invalidate the extension after any incomplete ATA read.
     mov dword [COM_CODE], 0
+.fat:
+    mov eax, 483
+    mov ebx, F12_CODE
+    mov ecx, 29
+.fat_read:
+    push ecx
+    call lba_read
+    pop ecx
+    jc .fat_fail
+    inc eax
+    add ebx, 512
+    loop .fat_read
+    jmp .restore
+.fat_fail:mov dword [F12_CODE], 0
 .restore:
+    mov edi, F12_STATE
+    xor eax, eax
+    mov ecx, 256
+    rep stosd
     pop eax
     mov [cur_drive], al
     pop dword [cur_size]
@@ -5626,6 +5645,9 @@ com_load:
     mov esi, COM_CODE
     mov ecx, COM_BYTES
     mov edi, HB_BUILD_CRC
+    call fs3cp_crc_update
+    mov esi, F12_CODE
+    mov ecx, F12_BYTES
     call fs3cp_crc_update
     popad
     ret
@@ -5762,6 +5784,14 @@ kbd_empty_scope:
 .bad:stc
     ret
 %include "src/filesystems/fs3_tools.asm"
+
+fat12_geometry:
+    movzx esi, byte [fs3sw_active]
+    movzx edx, byte [cur_drive]
+    mov eax, [dk_total+edx*4]
+    mov ebx, [cur_base]
+    mov ecx, [cur_size]
+    ret
 %include "src/boot/bootmenu.asm"
 times 256 * 512 - ($ - $$) db 0
 

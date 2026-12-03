@@ -28,7 +28,9 @@ args=(
   -drive "file=disk_o.img,format=raw,if=ide,index=1"
   -drive "file=disk_i.img,format=raw,if=ide,index=2"
 )
-if [[ -f dos.img ]]; then
+if [[ -f fat12.img ]]; then
+  args+=(-drive "file=fat12.img,format=raw,if=ide,index=3")
+elif [[ -f dos.img ]]; then
   args+=(-drive "file=dos.img,format=raw,if=ide,index=3")
 fi
 

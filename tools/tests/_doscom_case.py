@@ -9,7 +9,7 @@ core=b''.join(Path(n+'.bin').read_bytes() for n in ['boot','kernel32','calcsys',
 Path('core.bin').write_bytes(core)
 shutil.copyfile('pm.img',out/'test.img')
 with (out/'test.img').open('r+b') as f:
- f.write(core);f.seek(480*512);f.write(b'CMAN'+bytes(508));f.seek(482*512);f.write(b'SETG'+bytes([0,0,2,1,0,0,0,1,68,0])+bytes(498));f.seek(64*1024*1024+512);f.write(bytes(512))
+ f.write(core);f.seek(483*512);f.write(Path('calendarsys.bin').read_bytes()[23552:38400]);f.seek(480*512);f.write(b'CMAN'+bytes(508));f.seek(482*512);f.write(b'SETG'+bytes([0,0,2,1,0,0,0,1,68,0])+bytes(498));f.seek(64*1024*1024+512);f.write(bytes(512))
 log=(out/'qemu.log').open('w')
 q=subprocess.Popen([os.environ['FLOPPY_TEST_QEMU'],'-display','none','-monitor','stdio','-gdb','tcp:127.0.0.1:'+os.environ['FLOPPY_TEST_PORT'],'-nic','none','-m','96','-drive','file=test.img,format=raw,if=ide,index=0'],cwd=out,stdin=subprocess.PIPE,stdout=log,stderr=log,text=True)
 def cmd(s):q.stdin.write(s+'\n');q.stdin.flush()
@@ -18,6 +18,7 @@ def key(s,wait=.3):cmd('sendkey '+s+' 70');time.sleep(wait)
 def symbols(file,base):
  lines=Path(file).read_text(encoding='utf-8-sig').splitlines();result={}
  for i,l in enumerate(lines):
+  l=l.split(';',1)[0]
   m=re.search(r'(?:<\d+>\s+|\s)([A-Za-z_]\w*)(?::|\s+(?:db|dw|dd|times)\b)',l)
   if not m:continue
   a=re.search(r'\b([0-9A-F]{8})\b',l)
@@ -38,7 +39,13 @@ for l in Path('src/include/kvarlist.inc').read_text(encoding='utf-8-sig').splitl
  if m:sym[m[2]]=off;off+=4 if m[1]=='D' else 1 if m[1]=='B' else int(m[3],0)
 sym.update({n:0x42100+off for n,off in [('d2_files',0),('d2_err',1),('d2_nm',2),('fl_cnt',3),('fl_scr',4),('fx_modal',44),('fx_count',12),('fx_scroll',16),('fx_visible',20),('fx_mode',24),('fx_sbo',28)]})
 class Debug:
- def __init__(self):cmd('stop');time.sleep(.1);self.s=socket.create_connection(('127.0.0.1',int(os.environ['FLOPPY_TEST_PORT'])));self.s.setsockopt(socket.IPPROTO_TCP,socket.TCP_NODELAY,1);self.s.settimeout(45);self.req('?')
+ def __init__(self):
+  cmd('stop');time.sleep(.1);self.s=socket.create_connection(('127.0.0.1',int(os.environ['FLOPPY_TEST_PORT'])));self.s.setsockopt(socket.IPPROTO_TCP,socket.TCP_NODELAY,1);self.s.settimeout(45);self.req('?')
+  # Native filesystem APIs are non-reentrant. Pause only between events,
+  # never in a background redraw/mount that the debug call could overwrite.
+  kernel=Path('kernel32.bin').read_bytes();idle=0x10000+kernel.index(b'\xf4',sym['desktop_loop']-0x10000)
+  assert self.req(f'Z0,{idle:x},1')=='OK';reply=self.req('c');assert reply.startswith('T05'),reply
+  assert self.req(f'z0,{idle:x},1')=='OK'
  def recv(self):
   while self.s.recv(1)!=b'$':pass
   data=b''
@@ -250,5 +257,7 @@ try:
  sym['probe']=0x2F2000;d.write(sym['probe'],b'\xe8'+struct.pack('<i',sym['strlen']-(sym['probe']+5))+b'\x89\xc8\xc3');assert d.call('probe',esi=help_ptr)[0]==6;assert d.call('probe',esi=exit_ptr)[0]==5;assert d.call('probe',esi=sym['s_hp_help'])[0]==6;d.resume()
  print('PASS high-address COM UI strings and existing kernel labels translate correctly',flush=True)
 
+except BaseException:
+ cmd('stop');cmd('info registers');cmd('screendump failure.ppm');time.sleep(.4);raise
 finally:
  cmd('quit');q.wait(timeout=10);log.close()

@@ -95,6 +95,11 @@ files_open_sys:
 
 ; Translate the label without looking up the drive letter or the path suffix.
 fl_draw_disk_heading:
+    push dword [clp_x1]
+    call fl_readonly
+    jnc .full_width
+    mov dword [clp_x1], 472
+.full_width:
     pushad
     cmp esi, s_dk
     je .prefix
@@ -112,6 +117,7 @@ fl_draw_disk_heading:
 .draw:
     call draw_big
     popad
+    pop dword [clp_x1]
     ret
 
 files_close:
@@ -597,7 +603,12 @@ files_hit_legacy:
     mov al, 190
     add al, cl
     ret
-.c1:mov al, 95                          ; меню файла: Rename, Delete, Copy, Settings
+.c1:
+    call fl_readonly
+    jnc .writable_context
+    cmp ecx, 2
+    jb .z
+.writable_context:mov al, 95                          ; меню файла: Rename, Delete, Copy, Settings
     cmp byte [ctx_m], 0
     jne .c1p
     cmp ecx, 3
@@ -719,6 +730,21 @@ files_press:
 .legacy:jmp files_press_legacy
 .return:ret
 files_press_legacy:
+    call fl_readonly
+    jnc .writable
+    cmp byte [fl_view], 0
+    je .writable
+    cmp al, 94
+    je .r
+    cmp al, 95
+    je .r
+    cmp al, 190
+    jae .readonly_high
+    jmp .writable
+.readonly_high:
+    cmp al, 195
+    jbe .r
+.writable:
     cmp al, 195
     jne .not_context_paste
     mov byte [d2_ctx], 0
@@ -1177,6 +1203,10 @@ fl_copy:
 
 ; Paste a copied file into the current FSM3 directory.
 fl_fs3paste:
+    call fl_readonly
+    jnc .writable
+    ret
+.writable:
     pushad
     cmp byte [fclip_ok], 0
     je .out
@@ -1243,7 +1273,9 @@ files_rclick:
     jne .pos
     call fl_openk                       ; какие программы могут открыть этот файл
     jmp .pos
-.em:cmp byte [fl_insys], 0              ; пустое место: меню Create (в flopsys нельзя)
+.em:call fl_readonly
+    jc .r
+    cmp byte [fl_insys], 0              ; пустое место: меню Create (в flopsys нельзя)
     jne .r
     cmp byte [fl_st], 0
     jne .r
@@ -1395,7 +1427,10 @@ ctx_draw:
     add dword [t_y], 40
     inc ebp
     jmp .ol
-.od:mov esi, s_rename
+.od:call fl_readonly
+    jnc .rename_color
+    mov dword [r_c], C_GRAY2
+.rename_color:mov esi, s_rename
     call draw_big
     add dword [t_y], 40
 .dl:mov esi, s_delete
@@ -1403,6 +1438,7 @@ ctx_draw:
     cmp byte [ctx_m], 0
     jne .st
     add dword [t_y], 40
+    mov dword [r_c], C_BLACK
     mov esi, s_copy
     call draw_big
 .st:add dword [t_y], 40
@@ -1583,6 +1619,10 @@ ctx_menu3:
 
 ; Нажали Delete
 files_delete:
+    call fl_readonly
+    jnc .writable
+    ret
+.writable:
     cmp byte [ctx_m], 0
     je fx_recycle
     mov byte [d2_ctx], 0
@@ -1775,6 +1815,10 @@ nm_pre:
 
 ; Окно ввода имени: al = 1 папка, 2 текстовый документ, 3 переименование, 4 рисунок
 nm_open:
+    call fl_readonly
+    jnc .writable
+    ret
+.writable:
     pushad
     mov byte [nm_file_menu], 0
     mov byte [nm_min], 0
@@ -2881,3 +2925,16 @@ ctx_create_width:
     ret
 ctx_create_labels dd s_folder,s_notepad,s_paintn,ctx_paste_label
 ctx_paste_label db "Paste",0
+
+
+; Read-only state follows the displayed disk, not a transient copy destination.
+fl_readonly:
+    push eax
+    push edx
+    movzx eax, byte [fl_disk]
+    imul eax, DT_ESZ
+    movzx edx, byte [dtab+eax+1]
+    bt dword [fat_ro_mask], edx
+    pop edx
+    pop eax
+    ret

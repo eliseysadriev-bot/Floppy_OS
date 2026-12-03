@@ -15,3 +15,5 @@ RUFONT   equ 0x4E000                    ; русский шрифт в конц�
 
 EDITOR_COLOR_COUNT equ 16
 EDITOR_SWATCH_FIRST equ 100
+
+%include "src/include/fat12abi.inc"

@@ -1,0 +1,62 @@
+FAT12 file transfer
+
+Purpose
+Read files from a FAT12 exchange disk and copy them to native FSM3 volumes.
+FSM3 remains the system filesystem. FAT12 is read-only at both UI and ATA
+write boundaries. This does not provide complete DOS compatibility.
+
+Windows workflow
+1. Close QEMU before updating the exchange image.
+2. Put files in the exchange folder beside transfer.bat.
+3. Run transfer.bat. It creates or rebuilds fat12.img from that folder.
+4. Start run.bat (run.sh also attaches an existing fat12.img).
+5. Open the added disk in FloFile, normally F:. Existing virtual disk
+   letters are retained, so the exchange disk may receive another letter.
+6. Use Copy, open an FSM3 destination such as C:, and use Paste.
+
+The input files stay on the host. Rebuilding fat12.img replaces its contents
+with the current exchange folder. A mounted image is locked and rejected.
+Only an existing 8 MiB image with this tool's FLOPPY OEM marker is replaced.
+No Python, NASM or external FAT utility is required for transfer.bat.
+The build scripts are unchanged: use run.bat to launch with the exchange disk.
+
+Supported media and limits
+512-byte logical sectors, power-of-two clusters of 1..64 sectors,
+1 or 2 matching FAT copies, 1..4084 data clusters, up to 32 FAT sectors,
+and a fixed FAT12 root directory of up to 4096 entries.
+Raw superfloppy and one type-01 primary MBR partition are supported.
+The helper generates an 8 MiB raw image with 4 KiB clusters and 512 root slots.
+The native catalog can expose at most 1024 files and directories in total.
+Files can be copied up to 4 MiB; direct application reads are limited to
+262143 bytes, and each application retains its own format/size limits.
+Names use DOS 8.3 aliases. Long-name entries are skipped; the Windows helper
+requires ASCII 8.3 file names and directory names of up to eight characters.
+FAT modification dates are converted to native minute precision; the native
+year field is limited to 2020..2035 and years outside that range are clamped.
+FAT16/FAT32, extended partitions, FAT writes, long-name support and recursive
+folder copying are not included. Individual files inside folders can be copied.
+
+Validation
+Geometry and media bounds are checked before catalog publication. FAT mirrors,
+packed 12-bit entries, file chain length, directory cycles, crosslinks and
+ambiguous duplicate short names are checked. Recognized damaged FAT media
+is kept read-only and never treated as a blank volume for automatic formatting.
+Do not replace an attached exchange image while the guest is running.
+
+Boot layout
+Calendar occupies sectors 437..452. DOS COM extension occupies 453..479.
+Settings sectors 480..482 are preserved. FAT12 extension occupies 483..511
+and is loaded at 0x940000. FSM3 starts at sector 512 as before.
+Private FAT state, FAT cache and synthetic catalog use 0x945000..0x95FFFF,
+inside the existing high-memory hibernation snapshot and outside COM memory.
+
+Verification
+python tools/tests/fat12_qemu.py builds and runs disposable QEMU fixtures,
+including fragmented files, packed entries crossing sector boundaries,
+folders, native Copy/Paste, read-only guards, invalid media and MBR volumes.
+python tools/tests/doscom_qemu.py checks the existing bounded COM interpreter.
+Test scripts require Python 3, Pillow, NASM and QEMU. Source pm.img is never
+modified by these tests. FAT fixture bytes must remain unchanged after testing.
+
+python tools/tests/transfer_windows.py checks the Windows helper with disposable
+files, including invalid-name and locked-image rejection.

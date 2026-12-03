@@ -795,6 +795,8 @@ tr_fs:
     ret
 
 tr_find_current:
+    cmp byte [fs_state], 6
+    je fat12_find
     jmp fs3o_find
 
 ; Слово из esi в [edi] (до 14 знаков), esi идёт за слово и пробелы. CF = слова нет

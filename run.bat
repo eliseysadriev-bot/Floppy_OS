@@ -23,7 +23,11 @@ if not exist "disk_i.img" fsutil file createnew "disk_i.img" 67108864 >nul
 if not exist "disk_o.img" goto diskerror
 if not exist "disk_i.img" goto diskerror
 set "D3="
-if exist "dos.img" set "D3=-drive file=dos.img,format=raw,if=ide,index=3"
+if exist "fat12.img" (
+  set "D3=-drive file=fat12.img,format=raw,if=ide,index=3"
+) else if exist "dos.img" (
+  set "D3=-drive file=dos.img,format=raw,if=ide,index=3"
+)
 "%QEMU%" -drive file=pm.img,format=raw,if=ide,index=0 -drive file=disk_o.img,format=raw,if=ide,index=1 -drive file=disk_i.img,format=raw,if=ide,index=2 %D3%
 if errorlevel 1 pause
 exit /b 0

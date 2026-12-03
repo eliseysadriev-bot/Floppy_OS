@@ -127,3 +127,7 @@ KAPI com_host_hide
 KAPI com_host_show
 KAPI com_cursor
 KAPI com_help_text
+
+; Read-only FAT12 extension disk services.
+KAPI lba_read
+KAPI fat12_geometry

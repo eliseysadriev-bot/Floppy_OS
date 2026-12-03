@@ -46,7 +46,8 @@ MODSIZE equ 16
 ; Keep FSM3 on the first 64 MiB and provision the hibernation area.
 CAL_OFFSET equ 437 * 512
 %include "src/apps/doscom/doscom.asm"
-section .tail start=(8192+27*512) align=1
-times HB_VOLUME_BYTES - CAL_OFFSET - (8192+27*512) db 0
+%include "src/filesystems/fat12/fat12.asm"
+section .tail start=38400 align=1
+times HB_VOLUME_BYTES - CAL_OFFSET - (512-437)*512 db 0
 dd HB_LAYOUT_MAGIC
 times HB_DISK_BYTES - HB_VOLUME_BYTES - 4 db 0
