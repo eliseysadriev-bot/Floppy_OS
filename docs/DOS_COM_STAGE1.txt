@@ -258,3 +258,18 @@ Unit fixtures also check the actual native gate on minimize/System/exit.
 QEMU backend and PC Speaker configuration references:
 https://www.qemu.org/docs/master/system/invocation.html
 https://github.com/qemu/qemu/blob/master/docs/qdev-device-use.txt
+
+System window transfer follows native outline dragging (2026-12-04)
+The author clarified that the complaint concerns moving the System window.
+COM dialogs now reuse the kernel's existing XOR outline function through an
+append-only API, preserving other windows' drag context. While held, only
+this border moves; the dialog position changes on release. The pointer uses
+the native four-arrow shape throughout the drag, including outside the title.
+Coordinates follow the native 8-pixel X / 2-pixel Y grid and keep the shadow
+inside the screen. Old/new borders are committed in one retained frame.
+Esc removes the outline and keeps the original window position and question.
+Title hover uses the ordinary pointer; buttons and scrollbar drags retain
+their normal hand pointer. No live whole-window transfer/redraw is performed.
+Tests check fixed dialog coordinates during the drag, moving grid-aligned
+preview, four-arrow pointer, commit on release, Esc cancellation and absence
+of a full redraw while a stationary title is held.

@@ -5707,7 +5707,37 @@ com_cursor_ready:
     popad
     ret
 com_cursor:
+    cmp [cu_kind], al
+    je .same
+    pushad
     mov [cu_kind], al
+    call cursor_hide
+    cmp byte [render_ready], 0
+    je .done
+    call cursor_show
+.done:
+    popad
+.same:ret
+
+; Use the same XOR border as ordinary windows; retain their drag context.
+com_dialog_outline:
+    pushad
+    push dword [dr_nx]
+    push dword [dr_ny]
+    push dword [dr_w]
+    push dword [dr_h]
+    push dword [r_fn]
+    mov [dr_nx], eax
+    mov [dr_ny], ebx
+    mov dword [dr_w], 384
+    mov dword [dr_h], 216
+    call outline
+    pop dword [r_fn]
+    pop dword [dr_h]
+    pop dword [dr_w]
+    pop dword [dr_ny]
+    pop dword [dr_nx]
+    popad
     ret
 com_host_hide:
     mov byte [btn_old], 0

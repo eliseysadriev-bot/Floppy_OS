@@ -134,3 +134,6 @@ KAPI fat12_geometry
 
 ; Restore the COM pointer before preparing retained UI updates.
 KAPI com_cursor_ready
+
+; COM modal drag reuses the native XOR window outline. EAX=x, EBX=y.
+KAPI com_dialog_outline

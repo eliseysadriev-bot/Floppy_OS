@@ -34,6 +34,9 @@ c_dialog_x equ COM_STATE+0x1B0
 c_dialog_y equ COM_STATE+0x1B4
 c_anchor_x equ COM_STATE+0x1B8
 c_anchor_y equ COM_STATE+0x1BC
+c_outline_x equ COM_STATE+0x1CC
+c_outline_y equ COM_STATE+0x1D0
+c_outline_on equ COM_STATE+0x1D4
 
 ; ESI filename, EDX arguments, AL disk. Caller already selected folder.
 ; CF clear means the .com request was handled, including validation failure.
@@ -52,6 +55,7 @@ c_open:
     mov dword [c_dialog_y], 192
     mov byte [com_yield], 0
     mov dword [c_last_hit], 0
+    mov byte [c_outline_on], 0
     mov esi, edx
     mov edi, c_args
     mov ecx, 125
@@ -168,7 +172,19 @@ c_speaker_sync:
     jmp comx_speaker
 .done:ret
 
+c_outline_clear:
+    cmp byte [c_outline_on], 0
+    je .done
+    pushad
+    mov eax, [c_outline_x]
+    mov ebx, [c_outline_y]
+    call com_dialog_outline
+    mov byte [c_outline_on], 0
+    popad
+.done:ret
+
 c_finish:
+    call c_outline_clear
     mov byte [com_yield], 0
     mov byte [com_active], 0
     call c_speaker_sync
@@ -228,6 +244,19 @@ c_tick:
 
 c_key:
     pushad
+    cmp byte [c_drag], 10
+    jne .notdragging
+    cmp al, 27
+    jne .r
+    call frame_begin
+    call c_outline_clear
+    mov byte [c_drag], 0
+    mov byte [c_press], 0
+    mov al, 0
+    call com_cursor
+    call frame_end
+    jmp .r
+.notdragging:
     cmp byte [c_help], 0
     je .normal
     mov byte [c_help], 0
@@ -398,13 +427,30 @@ c_mouse:
     call c_hit
     pop ebx
     movzx edi, al
-    mov al, 0
-    call com_cursor
+    xor eax, eax
     test edi, edi
-    jz .notbutton
+    jz .dragcursor
+    cmp edi, 10
+    je .dragcursor
     mov al, 1
+.dragcursor:
+    cmp byte [c_drag], 8
+    je .handcursor
+    cmp byte [c_drag], 9
+    jne .windowcursor
+.handcursor:
+    mov al, 1
+.windowcursor:
+    cmp byte [c_drag], 10
+    je .movecursor
+    cmp edi, 10
+    jne .cursorready
+    test ebp, 1
+    jz .cursorready
+.movecursor:
+    mov al, 9
+.cursorready:
     call com_cursor
-.notbutton:
     call com_cursor_ready
     cmp byte [c_drag], 0
     jne .drag
@@ -495,16 +541,29 @@ c_mouse:
 .dialogstart:
     mov byte [c_drag], 10
     mov byte [c_press], 0
+    cmp byte [c_menu], 0
+    je .nomenu
+    mov byte [c_menu], 0
+    call redraw
+.nomenu:
     mov eax, [m_x]
     sub eax, [c_dialog_x]
     mov [c_anchor_x], eax
     mov eax, [m_y]
     sub eax, [c_dialog_y]
     mov [c_anchor_y], eax
+    mov eax, [c_dialog_x]
+    mov [c_outline_x], eax
+    mov ebx, [c_dialog_y]
+    mov [c_outline_y], ebx
+    call frame_begin
+    call com_dialog_outline
+    mov byte [c_outline_on], 1
+    call frame_end
     jmp .consumed
 .dialogmove:
     test ebp, 1
-    jz .enddrag
+    jz .dialogend
     mov eax, [m_x]
     sub eax, [c_anchor_x]
     xor edx, edx
@@ -513,7 +572,8 @@ c_mouse:
     mov edx, 408
     cmp eax, edx
     cmovg eax, edx
-    mov ecx, eax
+    and eax, -8
+    mov esi, eax
     mov eax, [m_y]
     sub eax, [c_anchor_y]
     xor edx, edx
@@ -522,14 +582,42 @@ c_mouse:
     mov edx, 376
     cmp eax, edx
     cmovg eax, edx
-    cmp ecx, [c_dialog_x]
-    jne .position
-    cmp eax, [c_dialog_y]
+    and eax, -2
+    mov edx, eax
+    cmp esi, [c_outline_x]
+    jne .outlineposition
+    cmp edx, [c_outline_y]
     je .consumed
-.position:
-    mov [c_dialog_x], ecx
+.outlineposition:
+    call frame_begin
+    call c_outline_clear
+    mov [c_outline_x], esi
+    mov [c_outline_y], edx
+    mov eax, esi
+    mov ebx, edx
+    call com_dialog_outline
+    mov byte [c_outline_on], 1
+    call frame_end
+    jmp .consumed
+.dialogend:
+    call frame_begin
+    call c_outline_clear
+    mov byte [c_drag], 0
+    mov eax, [c_outline_x]
+    mov [c_dialog_x], eax
+    mov eax, [c_outline_y]
     mov [c_dialog_y], eax
-    jmp .paint
+    call redraw
+    call frame_end
+    call c_hit
+    cmp al, 10
+    jne .releasecursor
+    xor eax, eax
+.releasecursor:
+    test al, al
+    setnz al
+    call com_cursor
+    jmp .consumed
 .drag:
     cmp byte [c_drag], 10
     je .dialogmove

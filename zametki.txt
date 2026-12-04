@@ -2955,3 +2955,10 @@ without slowing native mouse handling. Support channel-2 square-wave divisor
 and speaker gate through a trusted helper; mute on System/minimize/fault/exit.
 Enable QEMU PC Speaker audio in launchers. This resolves the speaker-port
 collision issue recorded above. Keep the original Snake binary unchanged.
+
+2026-12-04: The author clarified that System window movement was wrong.
+Replace live dialog movement with the existing native XOR window outline.
+Use four-arrow pointer while dragging, 8x2 coordinate grid, one position
+commit on release, and Esc to cancel only the drag. Preserve native drag
+context in the new append-only outline API. This corrects the earlier custom
+System transfer behavior to match the project's established window rules.
