@@ -122,7 +122,11 @@ try:
  d=Debug();assert d.get('g_fault')==0;assert d.get('c_dialog',1)==0;print('initial direction',d.read(0x910bcb,1).hex(),'head',d.read(0x9109e7,4).hex(),'vectors',d.read(0x904240,8).hex(),flush=True);d.resume()
  for name,want in [('right',4),('up',1),('left',3)]:
   key(name,.6);d=Debug();print(name,'direction',d.read(0x910bcb,1).hex(),'head',d.read(0x9109e7,4).hex(),'IRQ',d.read(0x904248,4).hex(),flush=True);assert d.get('g_fault')==0;assert d.read(0x910bcb,1)==bytes([want]);d.resume()
- shot('snake-steered');key('esc',1);assert readstate('com_active',1)==0;assert readstate('d2_files',1)==1;assert readstate('fl_disk',1)==2;assert readstate('fl_fs3parent',2)==1;shot('snake-exited');print('PASS actual Snake COM starts, runs timer, responds to right/up/left and exits with Esc',flush=True)
+ shot('snake-steered');key('esc',.5);assert readstate('com_active',1)==1;assert readstate('c_dialog',1)==0
+ key('ctrl-e');assert readstate('c_dialog',1)==1;shot('snake-exit-confirmation');key('esc');assert readstate('com_active',1)==1;assert readstate('c_dialog',1)==0
+ key('ctrl-e');assert readstate('c_dialog',1)==1;key('ret');assert readstate('com_active',1)==0;assert readstate('d2_files',1)==1;assert readstate('fl_disk',1)==2;assert readstate('fl_fs3parent',2)==1
+ d=Debug();d.put('fl_sel',i,1);d.put('fl_ct',d.get('ticks'));d.call('files_press',eax=80+i);d.resume();time.sleep(.6);assert readstate('com_active',1)==1;assert readstate('c_dialog',1)==0
+ click(40,58);assert readstate('c_menu',1)==1;click(70,102);assert readstate('c_dialog',1)==1;key('ret');assert readstate('com_active',1)==0;assert readstate('d2_files',1)==1;assert readstate('fl_fs3parent',2)==1;shot('snake-exited');print('PASS Snake runs and steers; Esc keeps game open and cancels confirmation; Ctrl+E and native File/Exit close after confirmation',flush=True)
 finally:
  if q.poll() is None:cmd('quit')
  q.wait(timeout=10);log.close()

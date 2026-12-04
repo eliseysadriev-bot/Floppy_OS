@@ -2924,3 +2924,7 @@ extension at 0x941000. Existing image offsets and module sizes are unchanged.
 Real-game checks cover startup, timer-driven motion, arrows and Esc return.
 The third-party game binary is not included in the repository. See the COM
 document for the tested hash and limits of the input/timer approximation.
+
+2026-12-04: The author requested native File/Exit and Ctrl+E for closing COM
+games, with the existing System confirmation. Esc must not close Snake;
+it stays reserved for native menu/help dismissal and confirmation cancel.

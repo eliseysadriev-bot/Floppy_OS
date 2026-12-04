@@ -178,5 +178,11 @@ FAT12 suites remain separate regressions.
 python tools/tests/snake_qemu.py [path-to-snake.com] performs the optional real
 game check using a user-supplied binary. No third-party game is bundled.
 The checked version starts, advances, accepts right/up/left and returns to
-I:\downloads when Esc is pressed. This does not claim all DOS games work.
+I:\downloads after File/Exit or Ctrl+E and confirmation. This does not claim all DOS games work.
 Tested Snake SHA256: 219bd7c706d49eed7563f2137c3dddc29d8c1e231600631c150731d61106cb6e
+
+Native COM exit controls (2026-12-04)
+Escape is consumed by the native UI and is not delivered to guest keyboard
+services or virtual IRQ09. It dismisses native menus/help and cancels the
+exit question. File/Exit and Ctrl+E open the ordinary System confirmation;
+confirming returns to the previous native program.

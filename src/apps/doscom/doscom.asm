@@ -208,6 +208,9 @@ c_key:
     cmp al, 27
     je .draw
 .guestkey:
+    ; Escape belongs to the native UI, never the interpreted game.
+    cmp al, 27
+    je .r
     mov byte [c_menu], 0
     mov byte [c_press], 0
     cmp byte [g_wait], 4
