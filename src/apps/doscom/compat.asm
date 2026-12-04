@@ -13,6 +13,7 @@ jmp near x_pushall
 jmp near x_popall
 jmp near x_iret
 jmp near x_dos
+jmp near x_block
 
 x_vec09 equ COM_STATE+0x240
 x_vec1c equ COM_STATE+0x244
@@ -288,5 +289,219 @@ x_dos:
 .seconds:mov [G_DX+1], al
     mov byte [G_DX], 0
     jmp .ok
+
+; Checked batching of common descending byte-copy/fill LOOP idioms.
+; No guest code executes natively. Exact bytes, segments and bounds are checked.
+; Other loops retain instruction-by-instruction interpretation.
+x_block:
+    cmp byte [g_video], 0x13
+    jne .no
+    cmp word [G_CS], 0x1000
+    jne .no
+    cmp dword [g_seg], -1
+    jne .no
+    cmp dword [g_rep], 0
+    jne .no
+    movzx esi, word [g_start]
+    cmp esi, 65536-11
+    ja .no
+    lea eax, [esi+1]
+    cmp ax, [G_IP]
+    jne .no
+    add esi, COM_MEMORY
+    cmp word [esi], 0xCF89
+    jne .no
+    cmp byte [esi+2], 0x4F
+    jne .no
+    movzx ecx, word [G_CX]
+    test ecx, ecx
+    jz .no
+    cmp ecx, 64000
+    ja .no
+    mov ebx, 4096
+    cmp ecx, ebx
+    cmovb ebx, ecx
+    ; EBX bytes in this chunk; EDX length of decoded loop, EBP cost per byte.
+    cmp dword [esi+3], 0x26058A3E
+    jne .fill
+    cmp dword [esi+7], 0xF5E20588
+    jne .no
+    cmp word [G_DS], 0x9000
+    jne .no
+    cmp word [G_ES], 0xA000
+    jne .no
+    mov edx, 11
+    mov ebp, 5
+    lea esi, [COM_EXTRA+ecx-1]
+    lea edi, [COM_VRAM+ecx-1]
+    sub ecx, ebx
+    mov al, [COM_EXTRA+ecx]
+    mov [G_AX], al
+    jmp .copy
+.fill:
+    cmp dword [esi+3], 0xE2058826
+    jne .no
+    cmp byte [esi+7], 0xF8
+    jne .no
+    cmp word [G_ES], 0x9000
+    jne .no
+    mov edx, 8
+    mov ebp, 4
+    lea edi, [COM_EXTRA+ecx-1]
+    sub ecx, ebx
+    mov al, [G_AX]
+.copy:
+    mov [G_DI], cx
+    mov [G_CX], cx
+    push ecx
+    mov ecx, ebx
+    std
+    cmp ebp, 5
+    jne .fillbytes
+    rep movsb
+    mov byte [g_vdirty], 1
+    jmp .copied
+.fillbytes:
+    rep stosb
+.copied:
+    cld
+    pop eax
+    ; Last DEC DI flags; CF, IF and DF retain their guest values.
+    inc ax
+    dec ax
+    pushfd
+    pop ecx
+    and ecx, 0x8D4
+    and word [G_FL], ~0x8D4
+    or [G_FL], cx
+    mov cx, [g_start]
+    cmp word [G_CX], 0
+    jne .repeat
+    add cx, dx
+.repeat:
+    mov [G_IP], cx
+    imul ebp, ebx
+    dec ebp
+    add [g_steps], ebp
+    ; Charge bounded native work, while g_steps counts logical instructions.
+    add ebx, 15
+    shr ebx, 4
+    sub [g_budget], ebx
+    stc
+    ret
+.no:
+    clc
+    ret
+
+; Preserve ASCII case from a validated single-slot VFAT spelling of the
+; same 8.3 alias. Unsupported/long names retain a lowercase short alias.
+x_lfn:
+    pushad
+    mov byte [F12_STATE+0x190], 0
+    cmp byte [esi], 0x41
+    jne .done
+    cmp byte [esi+12], 0
+    jne .done
+    cmp word [esi+26], 0
+    jne .done
+    mov al, [esi+13]
+    mov [F12_STATE+0x191], al
+    mov edi, F12_STATE+0x180
+    xor ebx, ebx
+.next:
+    movzx eax, byte [x_lfn_offsets+ebx]
+    movzx eax, word [esi+eax]
+    test eax, eax
+    jz .end
+    cmp ebx, 12
+    jae .done
+    cmp eax, 33
+    jb .done
+    cmp eax, 127
+    jae .done
+    stosb
+    inc ebx
+    cmp ebx, 13
+    jb .next
+    jmp .done
+.end:
+    test ebx, ebx
+    jz .done
+    mov byte [edi], 0
+    mov byte [F12_STATE+0x190], 1
+.done:
+    popad
+    ret
+x_lfn_offsets db 1,3,5,7,9,14,16,18,20,22,24,28,30
+x_namecase:
+    pushad
+    mov edi, [f12_recordptr]
+    xor ecx, ecx
+.lower:
+    mov al, [edi+ecx]
+    test al, al
+    jz .candidate
+    cmp al, 'A'
+    jb .lowernext
+    cmp al, 'Z'
+    ja .lowernext
+    add byte [edi+ecx], 32
+.lowernext:
+    inc ecx
+    jmp .lower
+.candidate:
+    cmp byte [F12_STATE+0x190], 1
+    jne .done
+    xor eax, eax
+    xor ecx, ecx
+.checksum:
+    ror al, 1
+    add al, [esi+ecx]
+    inc ecx
+    cmp ecx, 11
+    jb .checksum
+    cmp al, [F12_STATE+0x191]
+    jne .done
+    xor ecx, ecx
+.compare:
+    mov al, [F12_STATE+0x180+ecx]
+    cmp al, 'A'
+    jb .comparebyte
+    cmp al, 'Z'
+    ja .comparebyte
+    add al, 32
+.comparebyte:
+    cmp al, [edi+ecx]
+    jne .done
+    test al, al
+    jz .copy
+    inc ecx
+    cmp ecx, 13
+    jb .compare
+    jmp .done
+.copy:
+    mov esi, F12_STATE+0x180
+    xor ebx, ebx
+.next:
+    lodsb
+    cmp al, '.'
+    jne .case
+    inc ebx
+.case:
+    test ebx, ebx
+    jz .store
+    cmp al, 'A'
+    jb .store
+    cmp al, 'Z'
+    ja .store
+    add al, 32
+.store:
+    stosb
+    test al, al
+    jnz .next
+.done:
+    mov byte [F12_STATE+0x190], 0
+    popad
+    ret
 
 times (29*512-4096)-($-$$) db 0

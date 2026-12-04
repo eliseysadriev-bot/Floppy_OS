@@ -368,7 +368,8 @@ c_map_palette:
     pop ebx
     ret
 
-; Reuse retained screen comparison. No full desktop redraw for pixel changes.
+; Fill the native content area (800x520 below the toolbar), nearest neighbour.
+; Only changed retained pixels are committed; the pointer stays visible in RAM work.
 c_graphics_draw:
     pushad
     cmp byte [g_pdirty], 0
@@ -376,50 +377,55 @@ c_graphics_draw:
     call c_map_palette
 .mapped:
     xor ebp, ebp
-    mov esi, COM_VRAM
 .row:
+    mov eax, ebp
+    imul eax, 200
+    xor edx, edx
+    mov ecx, 520
+    div ecx
+    imul eax, 320
+    lea esi, [COM_VRAM+eax]
     mov edi, COM_GLINE
-    mov ecx, 320
+    xor ebx, ebx
+    mov ecx, 800
 .pixel:
-    lodsb
-    movzx eax, al
+    movzx eax, byte [esi]
     mov al, [COM_MAP+eax]
-    mov ah, al
-    stosw
+    stosb
+    add ebx, 320
+    cmp ebx, 800
+    jb .same
+    sub ebx, 800
+    inc esi
+.same:
     loop .pixel
-    push esi
-    mov esi, COM_GLINE
-    mov ecx, 640/4
-    rep movsd
     mov eax, COM_GLINE
-    mov ebx, 640
-    mov ecx, 640
-    mov edx, 2
-    mov esi, 80
-    lea edi, [ebp*2+140]
+    mov ebx, 800
+    mov ecx, 800
+    mov edx, 1
+    xor esi, esi
+    lea edi, [ebp+80]
     call frame_copy
     jc .next
-    ; Low-memory fallback uses ordinary clipped rectangles.
-    mov dword [r_w], 2
-    mov dword [r_h], 2
-    mov dword [r_x], 80
-    lea eax, [ebp*2+140]
+    mov dword [r_w], 1
+    mov dword [r_h], 1
+    mov dword [r_x], 0
+    lea eax, [ebp+80]
     mov [r_y], eax
     xor ecx, ecx
 .slow:
-    movzx eax, byte [COM_GLINE+ecx*2]
+    movzx eax, byte [COM_GLINE+ecx]
     mov [r_c], eax
     pushad
     call fill_rect
     popad
-    add dword [r_x], 2
+    inc dword [r_x]
     inc ecx
-    cmp ecx, 320
+    cmp ecx, 800
     jb .slow
 .next:
-    pop esi
     inc ebp
-    cmp ebp, 200
+    cmp ebp, 520
     jb .row
     mov byte [g_vdirty], 0
     popad

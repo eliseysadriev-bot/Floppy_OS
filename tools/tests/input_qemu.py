@@ -45,6 +45,7 @@ shutil.copyfile(root/'run.bat',stage/'run.bat')
 (stage/'exchange/NEST').mkdir(parents=True)
 (stage/'exchange/inhost.txt').write_bytes((b'Floppy input disk I from host folder.\r\n'*80))
 (stage/'exchange/NEST/READ.TXT').write_bytes(b'Nested input file\r\n')
+(stage/'exchange/MyGame.COM').write_bytes(b'Mixed-case fixture\r\n')
 with socket.socket() as sock:
     sock.bind(("127.0.0.1", 0))
     port = sock.getsockname()[1]

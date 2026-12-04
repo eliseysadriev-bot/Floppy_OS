@@ -316,7 +316,7 @@ g_slice:
     mov dword [g_budget], 2000
     cmp byte [g_video], 0x13
     jne .next
-    mov dword [g_budget], 200000
+    mov dword [g_budget], 100000
 .next:
     cmp byte [g_wait], 0
     jne .done
@@ -495,6 +495,12 @@ g_slice:
     call g_store
     jmp .next
 .moves:
+    cmp eax, 0x89
+    jne .ordinarymove
+    call comx_block
+    jc .next
+    mov eax, [g_op]
+.ordinarymove:
     cmp eax, 0x8C
     jb .decode_move
     mov byte [g_width], 1

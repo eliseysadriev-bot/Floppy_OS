@@ -92,8 +92,8 @@ The virtual guest display is 320x200 with 256 indexed DAC entries. Host output
 uses the nearest available Floppy palette colors, with squared RGB distance
 and the higher index breaking ties. This is a 16-color approximation, not
 native 256-color output. The host VGA mode and theme palette are preserved.
-Each guest pixel becomes an exact 2x2 host block. The 640x400 image is centered
-at (80,140), below the title and native File/Help toolbar. No scrollbars are
+The 320x200 image fills the 800x520 content area at (0,80), below the title
+and native File/Help toolbar, using nearest-neighbour scaling. No scrollbars are
 shown for graphics. Text mode retains its original scrollbars and behavior.
 
 INT 10h supports mode 13h (and 93h without clearing VRAM), mode 3 return,
@@ -115,7 +115,7 @@ renderer converts the indexed image in RAM and uses the existing retained
 screen comparison, so only changed host pixels are uploaded. An unchanged
 intro does not force continuous desktop redraws. File/Help overlays, System
 confirmation, pause/minimize and restore retain their normal native behavior.
-Graphics slices have a bounded 200000-instruction budget; text keeps 2000.
+Graphics slices have a bounded 100000-unit work budget; text keeps 2000.
 
 Memory layout
 COM state/title at 0x904000, text screen at 0x905000, guest RAM at 0x910000,
@@ -128,7 +128,7 @@ Graphics verification
 python tools/tests/doscom_graphics_qemu.py builds disposable QEMU fixtures.
 It checks VRAM writes, mode changes, BIOS pixels, DAC ports and BIOS palette
 round trips, virtual retrace, unchanged hardware palette, a frame differing
-by exactly one 2x2 pixel, native controls, restore, normal exit and rejected
+by exactly one scaled guest pixel, native controls, restore, normal exit and rejected
 out-of-bounds/forbidden I/O. Screenshots remain in its temporary directory.
 The ordinary doscom_qemu.py suite checks text regressions separately.
 
@@ -186,3 +186,21 @@ Escape is consumed by the native UI and is not delivered to guest keyboard
 services or virtual IRQ09. It dismisses native menus/help and cancels the
 exit question. File/Exit and Ctrl+E open the ordinary System confirmation;
 confirming returns to the previous native program.
+
+COM presentation and work batching (2026-12-04)
+The author requested less pointer flicker, faster Snake, full content-area
+scaling and ordinary filename case. Retained-mode execution keeps the mouse
+visible while interpreting guest code. The shared renderer hides it only
+when changed VGA bytes overlap its saved background. Legacy drawing retains
+its previous hide/show path. File/Help overlays are repainted above the game.
+
+Two exact descending byte LOOP idioms (indexed fill and buffer-to-VRAM copy)
+are interpreted in checked chunks of at most 4096 bytes. Bytes, segment
+values, code/arena bounds, prefix absence and nonzero count are validated
+before batching. Other loops fall back to the ordinary decoder. Guest CX,
+DI, AL and the final DEC flags (including preserved CF/DF/IF) match the loop.
+Logical instruction totals still advance; the work budget charges one unit
+per 16 batched bytes. No guest machine code executes on the native CPU.
+The original Snake COM remains byte-for-byte unchanged. Tests check all
+64000 copied/filled bytes, final registers/flags, controls and one-second
+movement, as well as native File menu persistence during game redraws.

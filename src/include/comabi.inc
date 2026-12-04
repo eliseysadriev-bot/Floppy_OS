@@ -24,6 +24,7 @@ comx_pushall equ COMX_CODE+0x29
 comx_popall equ COMX_CODE+0x2E
 comx_iret equ COMX_CODE+0x33
 comx_dos equ COMX_CODE+0x38
+comx_block equ COMX_CODE+0x3D
 com_active equ COM_STATE
 com_paused equ COM_STATE+1
 com_open equ COM_CODE+0x10

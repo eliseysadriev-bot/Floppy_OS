@@ -217,7 +217,7 @@ render_flush:
 .no_com_overlay:
     mov al, [cu_on]
     mov [render_pointer], al
-    call cursor_hide
+    ; Leave the pointer visible unless a changed VGA byte overlaps it.
     mov byte [render_pending], 0
     mov dx, 0x3CE
     mov ax, 0x0005
@@ -257,6 +257,29 @@ render_flush:
     cmp eax, [edi+4]
     je .unchanged
 .changed:
+    cmp byte [cu_on], 0
+    je .pointer_ready
+    mov eax, [render_y]
+    cmp eax, [cu_y]
+    jb .pointer_ready
+    sub eax, [cu_y]
+    cmp eax, [cu_h]
+    jae .pointer_ready
+    mov eax, [cu_x]
+    shr eax, 3
+    cmp ecx, eax
+    jb .pointer_ready
+    add eax, [cu_b]
+    cmp ecx, eax
+    jae .pointer_ready
+    pushad
+    call cursor_hide
+    ; cursor_restore uses VGA write mode 1; resume retained write mode 0.
+    mov dx, 0x3CE
+    mov ax, 0x0005
+    out dx, ax
+    popad
+.pointer_ready:
     mov eax, [esi]
     mov [edi], eax
     mov eax, [esi+4]

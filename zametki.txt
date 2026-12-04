@@ -2928,3 +2928,11 @@ document for the tested hash and limits of the input/timer approximation.
 2026-12-04: The author requested native File/Exit and Ctrl+E for closing COM
 games, with the existing System confirmation. Esc must not close Snake;
 it stays reserved for native menu/help dismissal and confirmation cancel.
+
+2026-12-04: The author requested COM games to fill the area below File/Help,
+less pointer flicker, faster Snake and normal filename case with lowercase
+extensions. Use nearest-neighbour scaling to 800x520. Keep the pointer visible
+during retained guest execution and commits outside its area. Batch checked
+copy/fill loop idioms; do not modify or bundle the user-supplied game. Preserve
+ASCII basename case from matching VFAT entries and lowercase short aliases
+when the original case is unavailable. Native FSM3 filenames are not renamed.

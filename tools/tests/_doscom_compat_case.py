@@ -152,6 +152,45 @@ far1:dw 2222h,1000h
 far2:dw 10h,9000h""")
  fixture(d,'cpu186.com',code);launch(d,'cpu186.com');d.resume();time.sleep(.4);d=Debug();assert d.get('g_fault')==0;mem=d.read(0x912000,21);print('CPU186',mem.hex(),flush=True);assert mem[:4]==bytes.fromhex('48f40000');assert mem[4:8]==bytes.fromhex('2c6b0108');assert mem[8:20]==bytes.fromhex('180034127856feff2222efbe');assert mem[20]==d.read(0x971000+48*8,1)[0];d.resume();key('a');assert readstate('com_active',1)==0
  print('PASS 186 signed immediate multiply/overflow, immediate shift, PUSHA/POPA, LDS/LES, private extra buffer and font read',flush=True)
+ d=Debug();code=assemble('blocks',"""mov ax,13h
+int 10h
+mov ax,9000h
+mov es,ax
+mov al,5ah
+stc
+mov cx,64000
+.fill:mov di,cx
+dec di
+mov [es:di],al
+loop .fill
+pushf
+pop ax
+mov [2000h],ax
+mov [2002h],di
+mov [2004h],cx
+mov ax,9000h
+mov ds,ax
+mov ax,0a000h
+mov es,ax
+mov cx,64000
+.copy:mov di,cx
+dec di
+mov al,[ds:di]
+mov [es:di],al
+loop .copy
+push cs
+pop ds
+mov [2006h],ax
+pushf
+pop ax
+mov [2008h],ax
+mov [200ah],di
+mov [200ch],cx
+mov ah,0
+int 16h
+ret""");fixture(d,'blocks.com',code);launch(d,'blocks.com');d.resume();time.sleep(.8);d=Debug();assert d.get('g_fault')==0;assert d.read(0x960000,64000)==b'\x5a'*64000;assert d.read(0x920000,64000)==b'\x5a'*64000;assert int.from_bytes(d.read(0x912000,2),'little')&0x8d5==0x45;assert d.read(0x912002,4)==bytes(4);assert d.read(0x912006,1)==b'\x5a';assert int.from_bytes(d.read(0x912008,2),'little')&0x8d5==0x45;assert d.read(0x91200a,4)==bytes(4);d.resume();key('a');assert readstate('com_active',1)==0
+ print('PASS checked descending 64K copy/fill, all bytes, final AX/CX/DI and DEC flags/CF',flush=True)
+
  d=Debug();code=assemble('irq',"""mov ax,2509h
 mov dx,kbd
 int 21h

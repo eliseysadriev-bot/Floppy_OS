@@ -183,6 +183,8 @@ c_tick:
     je .r
     cmp byte [c_help], 0
     jne .full
+    cmp byte [c_menu], 0
+    jne .full
     call frame_begin
     call c_graphics_draw
     call frame_end

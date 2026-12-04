@@ -410,6 +410,7 @@ f12_file_chain:
 f12_directory:
     mov dword [f12_dirsector], 0
     mov dword [f12_scanend], 0
+    mov byte [F12_STATE+0x190], 0
     cmp dword [f12_dircluster], 0
     jne .cluster
     mov eax, [f12_rootsectors]
@@ -456,6 +457,8 @@ f12_directory:
     je .entrynext
     cmp byte [esi], '.'
     je .entrynext
+    cmp byte [esi+11], 0x0F
+    je .longname
     test byte [esi+11], 8
     jnz .entrynext
     test byte [esi+11], 0xC0
@@ -469,6 +472,7 @@ f12_directory:
     mov [f12_recordptr], edi
     call f12_name
     jc .bad
+    call x_namecase
     mov edi, [f12_recordptr]
     mov eax, [esi+28]
     mov [edi+16], eax
@@ -517,7 +521,13 @@ f12_directory:
 .dupnext:inc ebp
     jmp .duplicates
 .unique:inc dword [f12_count]
+    jmp .entrynext
+.longname:
+    call x_lfn
+    jmp .advanceentry
 .entrynext:
+    mov byte [F12_STATE+0x190], 0
+.advanceentry:
     inc dword [f12_scanentry]
     cmp dword [f12_scanentry], 16
     jb .entry

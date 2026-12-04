@@ -147,6 +147,12 @@ desktop_loop:
     jne .main                        ; ignore mouse/background drawing in alert
     cmp byte [com_active], 0
     je .no_com_slice
+    ; Guest execution does not touch VGA; retained commits manage the pointer.
+    cmp byte [render_ready], 0
+    je .legacy_com_slice
+    call com_tick
+    jmp .no_com_slice
+.legacy_com_slice:
     call cursor_hide
     call com_tick
     call cursor_show

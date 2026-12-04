@@ -64,7 +64,7 @@ class Debug:
   code=b'\x9c\x60\xe8'+struct.pack('<i',sym[n]-(0x2F0000+7))+b'\xa3'+struct.pack('<I',0x2F0800)+b'\x9c\x8f\x05'+struct.pack('<I',0x2F0804)+b'\x61\x9d\xcc'
   self.write(0x2F0000,code);bp=0x2F0000+len(code)-1;assert self.req(f'Z0,{bp:x},1')=='OK';struct.pack_into('<I',changed,8*4,0x2F0000)
   assert self.req('G'+changed.hex())=='OK';reply=self.req('c');assert reply.startswith('T05'),(n,reply)
-  assert self.req(f'z0,{bp:x},1')=='OK';result=struct.unpack('<II',self.read(0x2F0800,8));assert self.req('G'+r.hex())=='OK';return result
+  assert int.from_bytes(bytes.fromhex(self.req('g'))[32:36],'little')==bp, 'Native call stopped before its return';assert self.req(f'z0,{bp:x},1')=='OK';result=struct.unpack('<II',self.read(0x2F0800,8));assert self.req('G'+r.hex())=='OK';return result
  def resume(self):self.req('D');self.s.close();cmd('cont');time.sleep(.1)
 
 def shot(n):time.sleep(.5);cmd('screendump '+n+'.ppm');time.sleep(.4);Image.open(out/(n+'.ppm')).save(out/(n+'.png'))
@@ -183,12 +183,15 @@ pal:db 0,0,63""")
  fixture(d,'colors.com',code);launch(d,'colors.com');d.resume();time.sleep(2);move(740,100);shot('graphics-palette')
  d=Debug();assert d.get('g_fault')==0;assert d.read(0x910300,3)==bytes([63,0,0]);assert d.read(0x910304,2)==bytes([0,63]);assert d.read(0x910307,1)==bytes([0]);assert d.read(0x910308,3)==bytes([0,0,63]);d.call('dac');assert d.read(0x2F3000,768)==hostpal;assert d.read(0x904200,16).split(b'\0')[0]==b'colors';d.resume()
  before=Image.open(out/'graphics-palette.png').convert('RGB');assert before.getpixel((90,150))[0]>200;assert before.getpixel((90,150))[1]<100
- key('a');shot('graphics-one-pixel');after=Image.open(out/'graphics-one-pixel.png').convert('RGB');from PIL import ImageChops;box=ImageChops.difference(before,after).getbbox();assert box==(160,460,162,462),box
- print('PASS virtual DAC ports/readback/retrace, BIOS single/block palette, host palette unchanged and exact 2x2 pixel-only update',flush=True)
+ key('a');shot('graphics-one-pixel');after=Image.open(out/'graphics-one-pixel.png').convert('RGB');from PIL import ImageChops;box=ImageChops.difference(before,after).getbbox();assert box==(100,496,103,499),box
+ print('PASS virtual DAC ports/readback/retrace, BIOS single/block palette, host palette unchanged and exact nearest-neighbour pixel-only update',flush=True)
+ # A partial commit outside the pointer must not hide it, even briefly.
+ d=Debug();assert d.get('cu_on',1)==1;d.call('frame_begin');d.put('r_x',16);d.put('r_y',300);d.put('r_w',8);d.put('r_h',1);d.put('r_c',0);d.call('fill_rect');hide=sym['cursor_hide'];assert d.req(f'Z0,{hide:x},1')=='OK';d.call('frame_end');assert d.req(f'z0,{hide:x},1')=='OK';assert d.get('cu_on',1)==1;d.call('redraw');d.resume()
+ print('PASS changed pixels outside cursor do not call cursor_hide',flush=True)
  # File/Help, held press cancellation, System cancel and minimize/restore.
  click(130,58);shot('graphics-help');key('esc');move(30,58);down();shot('graphics-file-held');move(300,100);up();assert readstate('c_menu',1)==0
  click(30,58);click(50,102);assert readstate('c_dialog',1)==1;shot('graphics-system');key('esc');assert readstate('c_dialog',1)==0
- click(776,18);assert readstate('com_paused',1)==1;shot('graphics-minimized');click(600,576);assert readstate('com_paused',1)==0;shot('graphics-restored');assert Image.open(out/'graphics-restored.png').convert('RGB').getpixel((160,460))==after.getpixel((160,460))
+ click(776,18);assert readstate('com_paused',1)==1;shot('graphics-minimized');click(600,576);assert readstate('com_paused',1)==0;shot('graphics-restored');assert Image.open(out/'graphics-restored.png').convert('RGB').getpixel((100,496))==after.getpixel((100,496))
  key('a');assert readstate('com_active',1)==0
  print('PASS graphic File/Help and native button cancel, System cancel, minimize/restore and normal return',flush=True)
  # Reject writes outside the private VGA aperture and unrelated hardware ports.

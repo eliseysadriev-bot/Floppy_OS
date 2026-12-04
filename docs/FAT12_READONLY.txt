@@ -38,11 +38,15 @@ The native catalog has 1024 slots. I: reserves one for downloads, allowing
 1023 imported files/directories. Other FAT12 disks retain all 1024 slots.
 Files can be copied up to 4 MiB; direct application reads are limited to
 262143 bytes, and each application retains its own format/size limits.
-Names use DOS 8.3 aliases. Long-name entries are skipped. Prefer short ASCII
-file names and directory names when exchanging files through QEMU VVFAT.
+Names retain DOS 8.3 addressing. Short aliases without case information are
+shown in lowercase. A checksum-validated single VFAT slot preserves ASCII
+basename case when its spelling matches the same 8.3 alias; extensions are
+shown in lowercase (MyGame.COM -> MyGame.com, snake.com -> snake.com).
+Longer/non-ASCII VFAT names still use a short alias. Prefer short ASCII file
+and directory names when exchanging files through QEMU VVFAT.
 FAT modification dates are converted to native minute precision; the native
 year field is limited to 2020..2035 and years outside that range are clamped.
-FAT16/FAT32, extended partitions, FAT writes, long-name support and recursive
+FAT16/FAT32, extended partitions, FAT writes, full long-name support and recursive
 folder copying are not included. Individual files inside folders can be copied.
 
 Validation

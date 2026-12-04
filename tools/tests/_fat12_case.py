@@ -88,7 +88,7 @@ def allnames(d):
  return [d.read(0x290000+i*32,16).split(b'\0')[0].decode('cp1251') for i in range(d.get('fx_count'))]
 def selectfile(d,n):
  names=[d.read(sym['fl_names']+i*16,16).split(b'\0')[0].decode('cp1251') for i in range(d.get('fl_cnt',1))]
- return names.index(n)
+ return [name.lower() for name in names].index(n.lower())
 def type_name(n):
  key('ctrl-a')
  for c in n:key('dot' if c=='.' else c,.16)
@@ -204,7 +204,7 @@ try:
  check('duplicate short names',[(19*512+3*32,original[19*512:19*512+11])])
  # A type-01 MBR partition is read relative to its own validated bounds.
  d.write(0x970800,struct.pack('<II',0x4400000,len(Path('partition-test.img').read_bytes())//512));d.write(0x945002,b'\0');r=d.call('fat12_mount');assert not r[1]&1,r;d.put('fs_state',6,1);d.put('fs3_folder_id',0);d.write(0x2F1000,b'NOTES.TXT\0');r=d.call('file_read',esi=0x2F1000);assert not r[1]&1,r;assert d.read(0x400000,1300)==Path('expected-notes.bin').read_bytes()
- d.call('fs_setdisk',eax=0);d.put('fs3_folder_id',0);d.write(0x2F1000,b'NOTES.TXT\0');assert not d.call('file_delete',esi=0x2F1000)[1]&1
+ d.call('fs_setdisk',eax=0);d.put('fs3_folder_id',0);d.write(0x2F1000,b'notes.txt\0');assert not d.call('file_delete',esi=0x2F1000)[1]&1
  d.call('fs_setdisk',eax=3);d.put('fs3_folder_id',0);r=d.call('fs3_paste_from',eax=0,edx=0,ebx=3,ecx=0x100,esi=0x2F1000);assert not r[1]&1,r
  d.call('fs_setdisk',eax=0);d.put('fs3_folder_id',0);r=d.call('file_read',esi=0x2F1000);assert not r[1]&1;assert d.read(0x400000,1300)==Path('expected-notes.bin').read_bytes()
  print('PASS MBR FAT12 partition bounds, fragmented bytes and streaming copy',flush=True)
