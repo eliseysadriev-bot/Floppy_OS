@@ -2962,3 +2962,7 @@ Use four-arrow pointer while dragging, 8x2 coordinate grid, one position
 commit on release, and Esc to cancel only the drag. Preserve native drag
 context in the new append-only outline API. This corrects the earlier custom
 System transfer behavior to match the project's established window rules.
+
+2026-12-04: The author selected a mouse named Flippi as the guide for the
+planned learning/tutorial mode. This replaces the earlier fox mascot idea.
+The mascot appearance and final lesson design still require agreement.

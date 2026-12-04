@@ -365,3 +365,9 @@ extension at 0x941000. Existing image offsets and module sizes are unchanged.
 Real-game checks cover startup, timer-driven motion, arrows and Esc return.
 The third-party game binary is not included in the repository. See the COM
 document for the tested hash and limits of the input/timer approximation.
+
+Learning mascot
+
+On 2026-12-04 the author chose a mouse named Flippi to guide the planned
+learning mode. The earlier fox concept is superseded. The final appearance
+and lesson design have not yet been agreed.
