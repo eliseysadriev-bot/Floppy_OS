@@ -161,7 +161,7 @@ g_video_palette:
     mov [G_CX], al
     ret
 
-; IN/OUT byte/word, DX or immediate port. Only virtual VGA DAC/status ports.
+; Checked IN/OUT for virtual VGA/keyboard/PIC and the trusted speaker bridge.
 g_video_port:
     movzx edx, word [G_DX]
     cmp byte [g_op], 0xEC
@@ -169,6 +169,12 @@ g_video_port:
     call g_fetch
     mov edx, eax
 .portready:
+    cmp edx, 0x42
+    je .allowed
+    cmp edx, 0x43
+    je .allowed
+    cmp edx, 0x61
+    je .allowed
     cmp edx, 0x60
     je .allowed
     cmp edx, 0x20
@@ -198,11 +204,37 @@ g_video_port:
     ret
 
 g_port_write:
+    cmp edx, 0x43
+    je .speakercontrol
+    cmp edx, 0x42
+    je .speakerdata
+    cmp edx, 0x61
+    je .speakergate
     cmp edx, 0x20
     jne .dac
     cmp al, 0x20
     jne g_bad
     ret
+.speakercontrol:
+    cmp al, 0xB6
+    jne g_bad
+    mov byte [COM_STATE+0x284], 0
+    ret
+.speakerdata:
+    cmp byte [COM_STATE+0x284], 0
+    jne .high
+    mov [COM_STATE+0x282], al
+    mov byte [COM_STATE+0x284], 1
+    ret
+.high:
+    mov [COM_STATE+0x283], al
+    mov byte [COM_STATE+0x284], 0
+    mov byte [COM_STATE+0x285], 1
+    jmp comx_speaker
+.speakergate:
+    and al, 3
+    mov [COM_STATE+0x280], al
+    jmp comx_speaker
 .dac:
     cmp edx, 0x3C7
     je .readindex
@@ -233,6 +265,11 @@ g_port_write:
     ret
 
 g_port_read:
+    cmp edx, 0x61
+    jne .keyboard
+    mov al, [COM_STATE+0x280]
+    ret
+.keyboard:
     cmp edx, 0x60
     jne .video
     mov al, [x_scan]

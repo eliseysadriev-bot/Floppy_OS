@@ -26,6 +26,8 @@ done
 mkdir -p exchange
 
 args=(
+  -audiodev "${FLOPPY_AUDIO_DRIVER:-sdl},id=floppy_speaker"
+  -machine "pcspk-audiodev=floppy_speaker"
   -drive "file=pm.img,format=raw,if=ide,index=0"
   -drive "file=disk_o.img,format=raw,if=ide,index=1"
   -drive "file=fat:12:exchange,format=raw,if=ide,index=2,snapshot=on"

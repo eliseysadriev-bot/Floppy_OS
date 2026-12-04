@@ -28,6 +28,7 @@ c_text equ COM_STATE+196
 c_drag_origin equ COM_STATE+0x184
 c_drag_value equ COM_STATE+0x188
 c_input equ COM_STATE+0x18C
+c_modal_layer equ COM_STATE+0x1C8
 c_last_hit equ COM_STATE+0x1A0
 c_dialog_x equ COM_STATE+0x1B0
 c_dialog_y equ COM_STATE+0x1B4
@@ -161,9 +162,16 @@ c_open:
     clc
     ret
 
+c_speaker_sync:
+    cmp dword [COMX_CODE], 'FCX1'
+    jne .done
+    jmp comx_speaker
+.done:ret
+
 c_finish:
     mov byte [com_yield], 0
     mov byte [com_active], 0
+    call c_speaker_sync
     mov byte [c_dialog], 0
     mov byte [c_drag], 0
     mov eax, [c_context]
@@ -181,10 +189,17 @@ c_tick:
     mov eax, [ticks]
     cmp byte [com_yield], 0
     jne .resume
-    cmp eax, [c_time]
-    je .r
-.resume:
+    sub eax, [c_time]
+    mov edx, 1
+    cmp byte [g_video], 0x13
+    jne .interval
+    inc edx
+.interval:
+    cmp eax, edx
+    jb .r
+    mov eax, [ticks]
     mov [c_time], eax
+.resume:
     call g_slice
     cmp byte [com_active], 0
     je .r
@@ -207,7 +222,8 @@ c_tick:
     call frame_end
     jmp .r
 .full:call redraw
-.r:popad
+.r:call c_speaker_sync
+    popad
     ret
 
 c_key:
@@ -319,9 +335,11 @@ c_key:
     cmp byte [c_dialog], 1
     jne .finish
     mov byte [c_dialog], 0
+    call c_speaker_sync
     mov byte [c_menu], 0
     jmp .draw
 .ask:mov byte [c_dialog], 1
+    call c_speaker_sync
     mov byte [c_menu], 0
 .draw:call redraw
 .r:popad
@@ -556,6 +574,7 @@ c_mouse:
     mov byte [c_menu], 0
     jmp .paint
 .ask:mov byte [c_dialog], 1
+    call c_speaker_sync
     mov byte [c_menu], 0
     jmp .paint
 .ok:call c_finish
@@ -564,16 +583,19 @@ c_mouse:
     cmp byte [c_dialog], 1
     jne .ok
     mov byte [c_dialog], 0
+    call c_speaker_sync
     mov byte [c_menu], 0
     jmp .paint
 .minimize:
     mov byte [com_paused], 1
+    call c_speaker_sync
     mov eax, [c_context]
     call com_host_show
     jmp .paint
 .restore:
     mov byte [g_hostvalid], 0
     mov byte [com_paused], 0
+    call c_speaker_sync
     call com_host_hide
     jmp .paint
 .paint:call redraw
@@ -754,6 +776,11 @@ c_hit:
 ; Native button helper: EDI is the internal hit ID, separate from global IDs.
 c_button:
     pushad
+    cmp byte [c_dialog], 0
+    je .interactive
+    cmp byte [c_modal_layer], 0
+    je .plain
+.interactive:
     cmp byte [esp], 1
     jne .helpselected
     cmp byte [c_menu], 0
@@ -779,6 +806,7 @@ c_button:
 
 c_draw:
     pushad
+    mov byte [c_modal_layer], 0
     call mclip_off
     mov dword [cw_x], 0
     mov dword [cw_y], 0

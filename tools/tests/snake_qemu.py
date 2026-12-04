@@ -53,10 +53,30 @@ with socket.socket() as sock:
     sock.bind(("127.0.0.1", 0))
     port = sock.getsockname()[1]
 env = dict(os.environ, FLOPPY_TEST_NASM=nasm, FLOPPY_TEST_QEMU=qemu,
-           FLOPPY_TEST_PORT=str(port))
+           FLOPPY_TEST_PORT=str(port), FLOPPY_AUDIO_DRIVER='wav,path=speaker.wav')
 try:
     subprocess.run([sys.executable, str(Path(__file__).with_name("_snake_case.py"))],
                    cwd=stage, env=env, check=True)
 finally:
     assert hashlib.sha256((root / "pm.img").read_bytes()).digest() == original
 print("PASS source image unchanged; screenshots remain in", stage / "test-native")
+
+# QEMU can leave zero RIFF/data length placeholders on monitor quit. Finalize
+# only those metadata fields using the PCM bytes it actually recorded.
+import wave
+import struct
+from array import array
+recording=stage/'launcher with spaces/speaker.wav'
+raw=bytearray(recording.read_bytes())
+assert raw[:4]==b'RIFF' and raw[8:12]==b'WAVE' and raw[36:40]==b'data'
+if struct.unpack_from('<I',raw,4)[0]==0:
+    struct.pack_into('<I',raw,4,len(raw)-8)
+    struct.pack_into('<I',raw,40,len(raw)-44)
+    recording.write_bytes(raw)
+with wave.open(str(recording),'rb') as sound:
+    assert sound.getsampwidth()==2
+    channels=sound.getnchannels()
+    rate=sound.getframerate()
+    samples=array('h',sound.readframes(sound.getnframes()))[::channels]
+assert any(samples), 'PC Speaker WAV is silent'
+print('PASS PC Speaker WAV contains nonzero PCM audio; rate:',rate)

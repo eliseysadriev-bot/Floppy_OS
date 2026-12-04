@@ -2947,3 +2947,11 @@ by their header, with their File menu and buttons following the new origin.
 Known separate compatibility issue observed during this verification:
 Snake collision/game-over invokes speaker ports 43h/42h/61h. These remain
 unsupported and stop the guest; the pointer/dialog patch does not add audio.
+
+2026-12-04: The author reported game File animation behind System, a DOS fault
+on Snake death, and excessive speed; then explicitly approved PC Speaker
+with sound. Isolate modal button feedback. Pace graphics every two PIT ticks
+without slowing native mouse handling. Support channel-2 square-wave divisor
+and speaker gate through a trusted helper; mute on System/minimize/fault/exit.
+Enable QEMU PC Speaker audio in launchers. This resolves the speaker-port
+collision issue recorded above. Keep the original Snake binary unchanged.

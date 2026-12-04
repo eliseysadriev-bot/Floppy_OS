@@ -39,6 +39,7 @@ g_bad:
     mov byte [g_fault], 1
     mov byte [c_dialog], 2
     mov byte [g_changed], 1
+    call comx_speaker
     mov esp, [g_slice_sp]
     ret
 

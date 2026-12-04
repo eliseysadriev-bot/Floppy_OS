@@ -190,8 +190,24 @@ mov ah,0
 int 16h
 ret""");fixture(d,'blocks.com',code);launch(d,'blocks.com');d.resume();time.sleep(.8);d=Debug();assert d.get('g_fault')==0;assert d.read(0x960000,64000)==b'\x5a'*64000;assert d.read(0x920000,64000)==b'\x5a'*64000;assert int.from_bytes(d.read(0x912000,2),'little')&0x8d5==0x45;assert d.read(0x912002,4)==bytes(4);assert d.read(0x912006,1)==b'\x5a';assert int.from_bytes(d.read(0x912008,2),'little')&0x8d5==0x45;assert d.read(0x91200a,4)==bytes(4);d.resume();key('a');assert readstate('com_active',1)==0
  print('PASS checked descending 64K copy/fill, all bytes, final AX/CX/DI and DEC flags/CF',flush=True)
- d=Debug();code=assemble('slices','mov ax,13h\nint 10h\nspin:jmp spin');fixture(d,'slices.com',code);launch(d,'slices.com');d.resume();time.sleep(.2);d=Debug();sym['com_tick']=0x900015;d.write(0x904018,(d.get('ticks')-1).to_bytes(4,'little'));d.write(0x9041c0,b'\0');before=d.get('g_steps');d.call('com_tick');assert d.get('g_steps')-before==1024;budget=int.from_bytes(d.read(0x90415c,4),'little');assert budget==100000-1024;assert d.read(0x9041c0,1)==b'\1';before=d.get('g_steps');d.call('com_tick');assert d.get('g_steps')-before==1024;assert int.from_bytes(d.read(0x90415c,4),'little')==budget-1024;d.resume();key('ctrl-e');key('ret');assert readstate('com_active',1)==0
+ d=Debug();code=assemble('slices','mov ax,13h\nint 10h\nspin:jmp spin');fixture(d,'slices.com',code);launch(d,'slices.com');d.resume();time.sleep(.2);d=Debug();sym['com_tick']=0x900015;d.write(0x904018,(d.get('ticks')-2).to_bytes(4,'little'));d.write(0x9041c0,b'\0');before=d.get('g_steps');d.call('com_tick');assert d.get('g_steps')-before==1024;budget=int.from_bytes(d.read(0x90415c,4),'little');assert budget==100000-1024;assert d.read(0x9041c0,1)==b'\1';before=d.get('g_steps');d.call('com_tick');assert d.get('g_steps')-before==1024;assert int.from_bytes(d.read(0x90415c,4),'little')==budget-1024;d.resume();key('ctrl-e');key('ret');assert readstate('com_active',1)==0
  print('PASS 1024-instruction UI handoff and preserved per-tick budget across continuations',flush=True)
+ d=Debug();code=assemble('speaker',"""mov ax,13h
+int 10h
+mov al,0b6h
+out 43h,al
+mov ax,1193
+out 42h,al
+mov al,ah
+out 42h,al
+in al,61h
+or al,3
+out 61h,al
+mov ah,0
+int 16h
+ret""");fixture(d,'speaker.com',code);launch(d,'speaker.com');d.resume();time.sleep(.4);d=Debug();assert d.get('g_fault')==0;assert d.read(0x904282,2)==struct.pack('<H',1193);assert d.read(0x904286,1)==b'\1';sym['speaker_gate_probe']=0x2f4000;d.write(0x2f4000,bytes.fromhex('e4610fb6c083e003c3'));assert d.call('speaker_gate_probe')[0]==3;d.resume();click(776,18);d=Debug();assert d.read(0x904286,1)==b'\0';assert d.call('speaker_gate_probe')[0]==0;d.resume();click(600,576);d=Debug();assert d.read(0x904286,1)==b'\1';assert d.call('speaker_gate_probe')[0]==3;d.resume();key('ctrl-e');d=Debug();assert d.read(0x904286,1)==b'\0';assert d.call('speaker_gate_probe')[0]==0;d.resume();key('esc');d=Debug();assert d.read(0x904286,1)==b'\1';d.resume();key('a');assert readstate('com_active',1)==0;d=Debug();assert d.call('speaker_gate_probe')[0]==0;d.resume()
+ print('PASS PC Speaker divisor/gate and native hardware gate; mute on minimize/System/exit and resume on restore/cancel',flush=True)
+
 
 
  d=Debug();code=assemble('irq',"""mov ax,2509h

@@ -15,6 +15,7 @@ jmp near x_iret
 jmp near x_dos
 jmp near x_block
 jmp near x_dialog_draw
+jmp near x_speaker
 
 x_vec09 equ COM_STATE+0x240
 x_vec1c equ COM_STATE+0x244
@@ -507,6 +508,7 @@ x_namecase:
 
 x_dialog_draw:
     pushad
+    mov byte [c_modal_layer], 1
     MODRECT c_dialog_x, c_dialog_y, 8, 8, 384, 216, C_BLACK
     MODRECT c_dialog_x, c_dialog_y, 0, 0, 384, 216, C_BLACK
     MODRECT c_dialog_x, c_dialog_y, 2, 2, 380, 212, C_WHITE
@@ -604,6 +606,57 @@ x_dialog_draw:
     mov [t_x], eax
     mov esi, c_exitkey
     call draw_big
+.done:
+    mov byte [c_modal_layer], 0
+    popad
+    ret
+
+; Trusted PC Speaker bridge. Guest instructions never execute native I/O.
+; Only channel 2 square-wave setup and gate bits 0/1 reach the speaker.
+x_speaker:
+    pushad
+    cmp byte [com_active], 0
+    je .stop
+    cmp byte [com_paused], 0
+    jne .stop
+    cmp byte [c_dialog], 0
+    jne .stop
+    cmp byte [g_fault], 0
+    jne .stop
+    cmp byte [COM_STATE+0x285], 1
+    jne .stop
+    cmp byte [COM_STATE+0x280], 3
+    jne .stop
+    cmp byte [COM_STATE+0x286], 0
+    je .program
+    in al, 0x61
+    and al, 3
+    cmp al, 3
+    jne .program
+    mov ax, [COM_STATE+0x282]
+    cmp ax, [COM_STATE+0x288]
+    je .done
+.program:
+    mov ax, [COM_STATE+0x282]
+    mov [COM_STATE+0x288], ax
+    mov al, 0xB6
+    out 0x43, al
+    mov ax, [COM_STATE+0x282]
+    out 0x42, al
+    mov al, ah
+    out 0x42, al
+    in al, 0x61
+    or al, 3
+    out 0x61, al
+    mov byte [COM_STATE+0x286], 1
+    jmp .done
+.stop:
+    cmp byte [COM_STATE+0x286], 0
+    je .done
+    in al, 0x61
+    and al, 0xFC
+    out 0x61, al
+    mov byte [COM_STATE+0x286], 0
 .done:
     popad
     ret

@@ -26,6 +26,7 @@ comx_iret equ COMX_CODE+0x33
 comx_dos equ COMX_CODE+0x38
 comx_block equ COMX_CODE+0x3D
 comx_dialog_draw equ COMX_CODE+0x42
+comx_speaker equ COMX_CODE+0x47
 com_yield equ COM_STATE+0x1C0
 COM_PREVIOUS equ 0x980000
 COM_SURFACE equ 0x990000

@@ -24,7 +24,8 @@ if not exist "exchange\" mkdir "exchange"
 if not exist "exchange\" goto diskerror
 set "D3="
 if exist "dos.img" set "D3=-drive file=dos.img,format=raw,if=ide,index=3"
-"%QEMU%" -drive file=pm.img,format=raw,if=ide,index=0 -drive file=disk_o.img,format=raw,if=ide,index=1 -drive "file=fat:12:exchange,format=raw,if=ide,index=2,snapshot=on" %D3%
+if not defined FLOPPY_AUDIO_DRIVER set "FLOPPY_AUDIO_DRIVER=dsound"
+"%QEMU%" -audiodev "%FLOPPY_AUDIO_DRIVER%,id=floppy_speaker" -machine pcspk-audiodev=floppy_speaker -drive file=pm.img,format=raw,if=ide,index=0 -drive file=disk_o.img,format=raw,if=ide,index=1 -drive "file=fat:12:exchange,format=raw,if=ide,index=2,snapshot=on" %D3%
 if errorlevel 1 pause
 exit /b 0
 :diskerror

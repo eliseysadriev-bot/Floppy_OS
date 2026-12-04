@@ -106,9 +106,10 @@ implemented. Such unsupported calls stop in the ordinary System dialog.
 
 IN/OUT byte/word instructions emulate only DAC ports 3C7h/3C8h/3C9h and reads
 of 3DAh retrace bit 3. Retrace is a bounded polling approximation, not a
-cycle-accurate VGA clock. Unrelated ports, VGA registers, Mode X, audio,
+cycle-accurate VGA clock. Unrelated ports, VGA registers, Mode X, Sound Blaster audio,
 mouse-driver interrupts, full timer hardware and complete DOS compatibility
-are not provided. Guest I/O never executes against the host hardware.
+are not provided. Guest instructions never execute natively. Hardware I/O is limited to the
+trusted PC Speaker bridge described below; other devices remain virtual.
 
 Writes/read references in the VGA aperture mark its view for refresh. The
 renderer converts the indexed image in RAM and uses the existing retained
@@ -227,5 +228,33 @@ Tests check preserved budgets across 1024-instruction handoffs, real Snake
 control, dialog movement, stationary hold and Cancel after moving the window.
 
 Known separate compatibility issue observed during this verification:
-Snake collision/game-over invokes speaker ports 43h/42h/61h. These remain
-unsupported and stop the guest; the pointer/dialog patch does not add audio.
+Snake collision/game-over uses speaker ports 43h/42h/61h. This issue was
+resolved by the PC Speaker stage below.
+
+PC Speaker, modal File and calmer graphics pacing (2026-12-04)
+The author reported background File animation when using System File,
+Unsupported DOS code at Snake death, and excessive speed. The author then
+explicitly requested audible PC Speaker support. Modal drawing now owns its
+button feedback; the game toolbar remains plain behind System.
+
+New graphics work starts every two native PIT ticks (about 9.1 Hz), while
+1024-instruction continuations and native mouse dispatch remain responsive.
+Text execution and the native clock retain their original pacing. Virtual
+IRQ1C still coalesces overdue events, as before; no game binary is modified.
+
+Guest OUT 43h accepts only channel-2 square-wave control B6h. OUT 42h latches
+low/high divisor bytes, and IN/OUT 61h expose private speaker gate bits 0/1.
+A trusted helper programs only native PIT channel 2 and the speaker gate;
+channel 0 and the OS timer are preserved. Other guest hardware ports remain
+blocked. Sound is synchronized on complete divisor/gate writes and muted on
+System questions, minimize, faults and exit; cancel/restore can resume it.
+This supports PC Speaker tones, not PCM playback or full PIT emulation.
+
+run.bat attaches QEMU's PC Speaker to DirectSound. run.sh defaults to SDL.
+FLOPPY_AUDIO_DRIVER overrides the audio backend (none disables audio).
+The optional real-Snake test records a WAV backend and verifies nonzero PCM,
+collision/life loss without a DOS fault, mute/resume and the end of the tone.
+Unit fixtures also check the actual native gate on minimize/System/exit.
+QEMU backend and PC Speaker configuration references:
+https://www.qemu.org/docs/master/system/invocation.html
+https://github.com/qemu/qemu/blob/master/docs/qdev-device-use.txt

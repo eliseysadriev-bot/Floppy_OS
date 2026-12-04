@@ -21,7 +21,7 @@ with (case/'disk_o.img').open('wb') as stream:stream.truncate(64*1024*1024)
 (case/'fat12.img').write_bytes(b'Obsolete input image - must be ignored')
 shim=case/'qemu-headless.cmd'
 shim.write_text('@echo off\n"'+os.environ['FLOPPY_TEST_QEMU']+'" -display none -monitor stdio -gdb tcp:127.0.0.1:'+os.environ['FLOPPY_TEST_PORT']+' -nic none -m 96 %*\n',encoding='utf-8')
-q=subprocess.Popen(['cmd.exe','/d','/c','run.bat'],cwd=case,env=dict(os.environ,QEMU=str(shim)),stdin=subprocess.PIPE,stdout=log,stderr=log,text=True)
+q=subprocess.Popen(['cmd.exe','/d','/c','run.bat'],cwd=case,env=dict(os.environ,QEMU=str(shim),FLOPPY_AUDIO_DRIVER=os.environ.get('FLOPPY_AUDIO_DRIVER','none')),stdin=subprocess.PIPE,stdout=log,stderr=log,text=True)
 
 def cmd(s):q.stdin.write(s+'\n');q.stdin.flush()
 def key(s,wait=.3):cmd('sendkey '+s+' 70');time.sleep(wait)

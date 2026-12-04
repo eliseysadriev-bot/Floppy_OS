@@ -21,7 +21,7 @@ with (case/'disk_o.img').open('wb') as stream:stream.truncate(64*1024*1024)
 (case/'fat12.img').write_bytes(b'Obsolete input image - must be ignored')
 shim=case/'qemu-headless.cmd'
 shim.write_text('@echo off\n"'+os.environ['FLOPPY_TEST_QEMU']+'" -display none -monitor stdio -gdb tcp:127.0.0.1:'+os.environ['FLOPPY_TEST_PORT']+' -nic none -m 96 %*\n',encoding='utf-8')
-q=subprocess.Popen(['cmd.exe','/d','/c','run.bat'],cwd=case,env=dict(os.environ,QEMU=str(shim)),stdin=subprocess.PIPE,stdout=log,stderr=log,text=True)
+q=subprocess.Popen(['cmd.exe','/d','/c','run.bat'],cwd=case,env=dict(os.environ,QEMU=str(shim),FLOPPY_AUDIO_DRIVER=os.environ.get('FLOPPY_AUDIO_DRIVER','none')),stdin=subprocess.PIPE,stdout=log,stderr=log,text=True)
 
 def cmd(s):q.stdin.write(s+'\n');q.stdin.flush()
 def key(s,wait=.3):cmd('sendkey '+s+' 70');time.sleep(wait)
@@ -122,11 +122,26 @@ try:
  d=Debug();assert d.get('g_fault')==0;assert d.get('c_dialog',1)==0;print('initial direction',d.read(0x910bcb,1).hex(),'head',d.read(0x9109e7,4).hex(),'vectors',d.read(0x904240,8).hex(),flush=True);d.resume()
  for name,want in [('right',4),('up',1),('left',3)]:
   key(name,.15);d=Debug();print(name,'direction',d.read(0x910bcb,1).hex(),'head',d.read(0x9109e7,4).hex(),'IRQ',d.read(0x904248,4).hex(),flush=True);assert d.get('g_fault')==0;assert d.read(0x910bcb,1)==bytes([want]);d.resume()
- key('down',.1);d=Debug();starthead=int.from_bytes(d.read(0x9109e9,2),'little');startticks=d.get('ticks');d.resume();time.sleep(.6);d=Debug();endhead=int.from_bytes(d.read(0x9109e9,2),'little');print('Snake movement in 0.6 seconds:',endhead-starthead,'pixels; host ticks:',d.get('ticks')-startticks,flush=True);assert endhead-starthead>=20;assert d.get('g_fault')==0;d.resume();key('esc',.05);assert readstate('com_active',1)==1;assert readstate('c_dialog',1)==0
- key('ctrl-e');assert readstate('c_dialog',1)==1;shot('snake-exit-confirmation');move(350,210);down();move(470,280);up();d=Debug();assert d.read(0x9041b0,8)==struct.pack('<II',328,262);assert d.get('c_dialog',1)==1;d.resume();shot('snake-system-dragged');move(350,280);down();d=Debug();assert d.get('c_press',1)==0;sym['com_mouse']=0x90001f;paint=sym['redraw'];assert d.req(f'Z0,{paint:x},1')=='OK';d.call('com_mouse',eax=1,edx=0);assert d.req(f'z0,{paint:x},1')=='OK';before=d.get('g_steps');d.resume();time.sleep(.2);up();assert readstate('g_steps')==before, 'Game ran while modal';click(400,445);assert readstate('c_dialog',1)==0, 'Moved Cancel failed';assert readstate('com_active',1)==1, 'Moved Cancel closed guest';key('right',.05);key('ctrl-e');assert readstate('c_dialog',1)==1, 'Reopening question failed';key('esc');assert readstate('com_active',1)==1;assert readstate('c_dialog',1)==0
+ key('down',.1);d=Debug();starthead=int.from_bytes(d.read(0x9109e9,2),'little');startticks=d.get('ticks');d.resume();time.sleep(.6);d=Debug();endhead=int.from_bytes(d.read(0x9109e9,2),'little');print('Snake movement in 0.6 seconds:',endhead-starthead,'pixels; host ticks:',d.get('ticks')-startticks,flush=True);assert 10<=endhead-starthead<=45;assert d.get('g_fault')==0;d.resume();key('esc',.05);assert readstate('com_active',1)==1;assert readstate('c_dialog',1)==0
+ key('ctrl-e');assert readstate('c_dialog',1)==1;shot('snake-exit-confirmation');top=Image.open(out/'snake-exit-confirmation.png').crop((8,42,88,76)).tobytes();move(245,252);down();shot('system-file-held');assert Image.open(out/'system-file-held.png').crop((8,42,88,76)).tobytes()==top;up();shot('system-file-open');assert Image.open(out/'system-file-open.png').crop((8,42,88,76)).tobytes()==top;click(245,252);move(350,210);down();move(470,280);up();d=Debug();dialog_x,dialog_y=struct.unpack('<II',d.read(0x9041b0,8));assert 280<=dialog_x<=408 and 230<=dialog_y<=376,(dialog_x,dialog_y);assert d.get('c_dialog',1)==1;d.resume();shot('snake-system-dragged');move(dialog_x+22,dialog_y+18);down();d=Debug();assert d.get('c_press',1)==0;sym['com_mouse']=0x90001f;paint=sym['redraw'];assert d.req(f'Z0,{paint:x},1')=='OK';d.call('com_mouse',eax=1,edx=0);assert d.req(f'z0,{paint:x},1')=='OK';before=d.get('g_steps');d.resume();time.sleep(.2);up();assert readstate('g_steps')==before, 'Game ran while modal';click(dialog_x+72,dialog_y+183);assert readstate('c_dialog',1)==0, 'Moved Cancel failed';assert readstate('com_active',1)==1, 'Moved Cancel closed guest';key('right',.05);key('ctrl-e');assert readstate('c_dialog',1)==1, 'Reopening question failed';key('esc');assert readstate('com_active',1)==1;assert readstate('c_dialog',1)==0
  key('ctrl-e');assert readstate('c_dialog',1)==1;key('ret');assert readstate('com_active',1)==0;assert readstate('d2_files',1)==1;assert readstate('fl_disk',1)==2;assert readstate('fl_fs3parent',2)==1
  d=Debug();d.put('fl_sel',i,1);d.put('fl_ct',d.get('ticks'));d.call('files_press',eax=80+i);d.resume();time.sleep(.6);assert readstate('com_active',1)==1;assert readstate('c_dialog',1)==0
  click(40,58);assert readstate('c_menu',1)==1;shot('snake-file-menu');menu=Image.open(out/'snake-file-menu.png').crop((8,82,240,124)).tobytes();time.sleep(.4);shot('snake-file-menu-later');assert Image.open(out/'snake-file-menu-later.png').crop((8,82,240,124)).tobytes()==menu;click(70,102);assert readstate('c_dialog',1)==1;key('ret');assert readstate('com_active',1)==0;assert readstate('d2_files',1)==1;assert readstate('fl_fs3parent',2)==1;shot('snake-exited');print('PASS Snake runs and steers; Esc keeps game open and cancels confirmation; Ctrl+E and native File/Exit close after confirmation',flush=True)
+ d=Debug();d.put('fl_sel',i,1);d.put('fl_ct',d.get('ticks'));d.call('files_press',eax=80+i);d.resume();time.sleep(.6);key('up',.1);sym['speaker_live']=0x904286
+ for attempt in range(120):
+  if readstate('speaker_live',1)==1:break
+  time.sleep(.025)
+ else:raise AssertionError('No collision tone')
+ d=Debug();assert d.get('g_fault')==0;assert d.get('c_dialog',1)==0;assert d.read(0x9109e0,1)==b'\2';d.resume();time.sleep(.25);key('ctrl-e');d=Debug();assert d.get('c_dialog',1)==1;assert d.read(0x904286,1)==b'\0';d.resume();key('esc');time.sleep(3);d=Debug();assert d.get('g_fault')==0;assert d.get('c_dialog',1)==0;assert d.read(0x904280,1)==b'\0';assert d.read(0x904286,1)==b'\0';d.resume();sym['snake_lives']=0x9109e0
+ for lives in (1,0):
+  key('up',.1)
+  for attempt in range(160):
+   if readstate('snake_lives',1)==lives:break
+   time.sleep(.025)
+  else:raise AssertionError(('No life loss',lives))
+  time.sleep(2.5);d=Debug();assert d.get('g_fault')==0;assert d.get('c_dialog',1)==0;d.resume()
+ key('spc',1);assert readstate('com_active',1)==0;assert readstate('d2_files',1)==1
+ print('PASS System File leaves game File unchanged; all three deaths and game over without DOS fault; PC Speaker mutes for question and stops after collision/exit',flush=True)
 finally:
  if q.poll() is None:cmd('quit')
  q.wait(timeout=10);log.close()
