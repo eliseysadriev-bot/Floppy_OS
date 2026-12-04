@@ -28,6 +28,11 @@ c_text equ COM_STATE+196
 c_drag_origin equ COM_STATE+0x184
 c_drag_value equ COM_STATE+0x188
 c_input equ COM_STATE+0x18C
+c_last_hit equ COM_STATE+0x1A0
+c_dialog_x equ COM_STATE+0x1B0
+c_dialog_y equ COM_STATE+0x1B4
+c_anchor_x equ COM_STATE+0x1B8
+c_anchor_y equ COM_STATE+0x1BC
 
 ; ESI filename, EDX arguments, AL disk. Caller already selected folder.
 ; CF clear means the .com request was handled, including validation failure.
@@ -42,6 +47,10 @@ c_open:
     rep movsb
     mov byte [c_name+15], 0
     call c_display_init
+    mov dword [c_dialog_x], 208
+    mov dword [c_dialog_y], 192
+    mov byte [com_yield], 0
+    mov dword [c_last_hit], 0
     mov esi, edx
     mov edi, c_args
     mov ecx, 125
@@ -115,6 +124,10 @@ c_open:
 .tailend:
     mov [COM_MEMORY+0x80], cl
     mov byte [edi], 13
+    mov dword [c_dialog_x], 208
+    mov dword [c_dialog_y], 192
+    mov byte [com_yield], 0
+    mov byte [c_last_hit], 0
     call comx_init
     mov edi, COM_SCREEN
     mov al, ' '
@@ -149,6 +162,7 @@ c_open:
     ret
 
 c_finish:
+    mov byte [com_yield], 0
     mov byte [com_active], 0
     mov byte [c_dialog], 0
     mov byte [c_drag], 0
@@ -165,8 +179,11 @@ c_tick:
     cmp byte [c_dialog], 0
     jne .r
     mov eax, [ticks]
+    cmp byte [com_yield], 0
+    jne .resume
     cmp eax, [c_time]
     je .r
+.resume:
     mov [c_time], eax
     call g_slice
     cmp byte [com_active], 0
@@ -370,6 +387,7 @@ c_mouse:
     mov al, 1
     call com_cursor
 .notbutton:
+    call com_cursor_ready
     cmp byte [c_drag], 0
     jne .drag
     test ebp, 1
@@ -383,6 +401,8 @@ c_mouse:
     mov byte [c_menu], 0
     mov byte [c_help], 0
 .newpress:
+    cmp edi, 10
+    je .dialogstart
     mov eax, edi
     mov [c_press], al
     cmp edi, 8
@@ -403,6 +423,13 @@ c_mouse:
     mov [c_drag_value], edx
     jmp .drag
 .held:
+    test byte [c_oldbtn], 1
+    jz .heldpaint
+    cmp edi, [c_last_hit]
+    je .consumed
+    cmp byte [c_press], 0
+    je .consumed
+.heldpaint:
     cmp byte [com_paused], 0
     jne .badgeheld
     call redraw
@@ -447,7 +474,47 @@ c_mouse:
     sub eax, ebx
     call c_settop
     jmp .paint
+.dialogstart:
+    mov byte [c_drag], 10
+    mov byte [c_press], 0
+    mov eax, [m_x]
+    sub eax, [c_dialog_x]
+    mov [c_anchor_x], eax
+    mov eax, [m_y]
+    sub eax, [c_dialog_y]
+    mov [c_anchor_y], eax
+    jmp .consumed
+.dialogmove:
+    test ebp, 1
+    jz .enddrag
+    mov eax, [m_x]
+    sub eax, [c_anchor_x]
+    xor edx, edx
+    cmp eax, edx
+    cmovl eax, edx
+    mov edx, 408
+    cmp eax, edx
+    cmovg eax, edx
+    mov ecx, eax
+    mov eax, [m_y]
+    sub eax, [c_anchor_y]
+    xor edx, edx
+    cmp eax, edx
+    cmovl eax, edx
+    mov edx, 376
+    cmp eax, edx
+    cmovg eax, edx
+    cmp ecx, [c_dialog_x]
+    jne .position
+    cmp eax, [c_dialog_y]
+    je .consumed
+.position:
+    mov [c_dialog_x], ecx
+    mov [c_dialog_y], eax
+    jmp .paint
 .drag:
+    cmp byte [c_drag], 10
+    je .dialogmove
     mov al, 1
     call com_cursor
     test ebp, 1
@@ -505,11 +572,13 @@ c_mouse:
     call com_host_show
     jmp .paint
 .restore:
+    mov byte [g_hostvalid], 0
     mov byte [com_paused], 0
     call com_host_hide
     jmp .paint
 .paint:call redraw
 .consumed:
+    mov [c_last_hit], edi
     mov eax, ebp
     mov [c_oldbtn], al
     popad
@@ -550,6 +619,21 @@ c_hit:
 .visible:
     cmp byte [c_dialog], 0
     je .surface
+    sub eax, [c_dialog_x]
+    add eax, 208
+    sub ebx, [c_dialog_y]
+    add ebx, 192
+    cmp ebx, 192
+    jb .none
+    cmp ebx, 230
+    jae .modalbody
+    cmp eax, 208
+    jb .none
+    cmp eax, 592
+    jae .none
+    mov al, 10
+    ret
+.modalbody:
     cmp ebx, 360
     jb .dialogfile
     cmp ebx, 394
@@ -733,8 +817,13 @@ c_draw:
     popad
     cmp byte [g_video], 0x13
     jne .text
+    cmp byte [g_hostvalid], 0
+    jne .palette_ready
     call c_host_palette
+    mov byte [g_hostvalid], 1
     mov byte [g_pdirty], 1
+.palette_ready:
+    mov byte [g_force], 1
     call c_graphics_draw
     jmp .menus
 .text:
@@ -829,85 +918,7 @@ c_draw:
 .dialog:
     cmp byte [c_dialog], 0
     je .done
-    RECT 216,200,384,216,C_BLACK
-    RECT 208,192,384,216,C_BLACK
-    RECT 210,194,380,212,C_WHITE
-    RECT 210,230,380,2,C_BLACK
-    mov esi, c_system
-    mov eax, 208
-    mov ebx, 194
-    mov edx, 384
-    call sys_modal_center
-    mov eax, 208
-    mov ebx, 192
-    mov ecx, 384
-    xor edx, edx
-    call sys_file_draw
-    mov eax, 212
-    mov ebx, 236
-    mov ecx, 80
-    mov edx, 34
-    mov esi, c_file
-    mov edi, 1
-    call c_button
-    mov esi, c_question
-    cmp byte [c_dialog], 1
-    je .message
-    mov esi, c_unsupported
-    cmp byte [c_dialog], 2
-    je .message
-    mov esi, c_invalid
-.message:
-    mov eax, 208
-    mov ebx, 290
-    mov edx, 384
-    call sys_modal_center
-    cmp byte [c_dialog], 1
-    jne .ok
-    mov eax, 232
-    mov ebx, 360
-    mov ecx, 160
-    mov edx, 34
-    mov esi, c_cancel
-    mov edi, 6
-    call c_button
-.ok:
-    mov eax, 424
-    mov ebx, 360
-    mov ecx, 144
-    mov edx, 34
-    mov esi, c_ok
-    mov edi, 5
-    call c_button
-    cmp byte [c_menu], 0
-    je .done
-    mov eax, 208
-    mov ebx, 192
-    mov ecx, 384
-    mov dl, 1
-    call sys_file_draw
-    cmp byte [c_press], 6
-    jne .done
-    call c_hit
-    cmp al, 6
-    jne .done
-    cmp dword [m_y], 316
-    jae .done
-    mov eax, 212
-    mov ebx, 276
-    mov ecx, 232
-    mov edx, 44
-    mov esi, c_empty
-    mov edi, 6
-    call c_button
-    mov dword [r_c], C_WHITE
-    mov dword [t_x], 220
-    mov dword [t_y], 282
-    mov esi, c_exit
-    call draw_big
-    mov dword [t_x], 344
-    mov esi, c_exitkey
-    call draw_big
+    call comx_dialog_draw
 .done:popad
     ret
 c_badge:

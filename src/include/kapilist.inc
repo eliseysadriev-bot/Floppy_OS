@@ -131,3 +131,6 @@ KAPI com_help_text
 ; Read-only FAT12 extension disk services.
 KAPI lba_read
 KAPI fat12_geometry
+
+; Restore the COM pointer before preparing retained UI updates.
+KAPI com_cursor_ready

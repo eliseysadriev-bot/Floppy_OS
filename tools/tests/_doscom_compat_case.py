@@ -190,6 +190,9 @@ mov ah,0
 int 16h
 ret""");fixture(d,'blocks.com',code);launch(d,'blocks.com');d.resume();time.sleep(.8);d=Debug();assert d.get('g_fault')==0;assert d.read(0x960000,64000)==b'\x5a'*64000;assert d.read(0x920000,64000)==b'\x5a'*64000;assert int.from_bytes(d.read(0x912000,2),'little')&0x8d5==0x45;assert d.read(0x912002,4)==bytes(4);assert d.read(0x912006,1)==b'\x5a';assert int.from_bytes(d.read(0x912008,2),'little')&0x8d5==0x45;assert d.read(0x91200a,4)==bytes(4);d.resume();key('a');assert readstate('com_active',1)==0
  print('PASS checked descending 64K copy/fill, all bytes, final AX/CX/DI and DEC flags/CF',flush=True)
+ d=Debug();code=assemble('slices','mov ax,13h\nint 10h\nspin:jmp spin');fixture(d,'slices.com',code);launch(d,'slices.com');d.resume();time.sleep(.2);d=Debug();sym['com_tick']=0x900015;d.write(0x904018,(d.get('ticks')-1).to_bytes(4,'little'));d.write(0x9041c0,b'\0');before=d.get('g_steps');d.call('com_tick');assert d.get('g_steps')-before==1024;budget=int.from_bytes(d.read(0x90415c,4),'little');assert budget==100000-1024;assert d.read(0x9041c0,1)==b'\1';before=d.get('g_steps');d.call('com_tick');assert d.get('g_steps')-before==1024;assert int.from_bytes(d.read(0x90415c,4),'little')==budget-1024;d.resume();key('ctrl-e');key('ret');assert readstate('com_active',1)==0
+ print('PASS 1024-instruction UI handoff and preserved per-tick budget across continuations',flush=True)
+
 
  d=Debug();code=assemble('irq',"""mov ax,2509h
 mov dx,kbd

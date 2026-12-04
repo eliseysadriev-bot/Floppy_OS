@@ -14,6 +14,7 @@ jmp near x_popall
 jmp near x_iret
 jmp near x_dos
 jmp near x_block
+jmp near x_dialog_draw
 
 x_vec09 equ COM_STATE+0x240
 x_vec1c equ COM_STATE+0x244
@@ -501,6 +502,109 @@ x_namecase:
     jnz .next
 .done:
     mov byte [F12_STATE+0x190], 0
+    popad
+    ret
+
+x_dialog_draw:
+    pushad
+    MODRECT c_dialog_x, c_dialog_y, 8, 8, 384, 216, C_BLACK
+    MODRECT c_dialog_x, c_dialog_y, 0, 0, 384, 216, C_BLACK
+    MODRECT c_dialog_x, c_dialog_y, 2, 2, 380, 212, C_WHITE
+    MODRECT c_dialog_x, c_dialog_y, 2, 38, 380, 2, C_BLACK
+    mov esi, c_system
+    mov eax, [c_dialog_x]
+    mov ebx, [c_dialog_y]
+    add ebx, 2
+    mov edx, 384
+    call sys_modal_center
+    mov eax, [c_dialog_x]
+    mov ebx, [c_dialog_y]
+    mov ecx, 384
+    xor edx, edx
+    call sys_file_draw
+    mov eax, [c_dialog_x]
+    add eax, 4
+    mov ebx, [c_dialog_y]
+    add ebx, 44
+    mov ecx, 80
+    mov edx, 34
+    mov esi, c_file
+    mov edi, 1
+    call c_button
+    mov esi, c_question
+    cmp byte [c_dialog], 1
+    je .message
+    mov esi, c_unsupported
+    cmp byte [c_dialog], 2
+    je .message
+    mov esi, c_invalid
+.message:
+    mov eax, [c_dialog_x]
+    mov ebx, [c_dialog_y]
+    add ebx, 98
+    mov edx, 384
+    call sys_modal_center
+    cmp byte [c_dialog], 1
+    jne .ok
+    mov eax, [c_dialog_x]
+    add eax, 24
+    mov ebx, [c_dialog_y]
+    add ebx, 168
+    mov ecx, 160
+    mov edx, 34
+    mov esi, c_cancel
+    mov edi, 6
+    call c_button
+.ok:
+    mov eax, [c_dialog_x]
+    add eax, 216
+    mov ebx, [c_dialog_y]
+    add ebx, 168
+    mov ecx, 144
+    mov edx, 34
+    mov esi, c_ok
+    mov edi, 5
+    call c_button
+    cmp byte [c_menu], 0
+    je .done
+    mov eax, [c_dialog_x]
+    mov ebx, [c_dialog_y]
+    mov ecx, 384
+    mov dl, 1
+    call sys_file_draw
+    cmp byte [c_press], 6
+    jne .done
+    call c_hit
+    cmp al, 6
+    jne .done
+    mov eax, [m_y]
+    sub eax, [c_dialog_y]
+    cmp eax, 124
+    jae .done
+    mov eax, [c_dialog_x]
+    add eax, 4
+    mov ebx, [c_dialog_y]
+    add ebx, 84
+    mov ecx, 232
+    mov edx, 44
+    mov esi, c_empty
+    mov edi, 6
+    call c_button
+    mov dword [r_c], C_WHITE
+    mov eax, [c_dialog_x]
+    add eax, 12
+    mov [t_x], eax
+    mov eax, [c_dialog_y]
+    add eax, 90
+    mov [t_y], eax
+    mov esi, c_exit
+    call draw_big
+    mov eax, [c_dialog_x]
+    add eax, 136
+    mov [t_x], eax
+    mov esi, c_exitkey
+    call draw_big
+.done:
     popad
     ret
 

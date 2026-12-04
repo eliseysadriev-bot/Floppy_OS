@@ -2936,3 +2936,14 @@ during retained guest execution and commits outside its area. Batch checked
 copy/fill loop idioms; do not modify or bundle the user-supplied game. Preserve
 ASCII basename case from matching VFAT entries and lowercase short aliases
 when the original case is unavailable. Native FSM3 filenames are not renamed.
+
+2026-12-04: The author reported pointer lag in COM games, a fixed System exit
+window, and pointer flicker while that window is open. Yield native input
+between 1024-instruction chunks without replenishing the per-tick budget.
+Cache scaled game rows; use the cached background for modal redraws. Avoid
+repeated redraws during stationary holds. Make COM System dialogs draggable
+by their header, with their File menu and buttons following the new origin.
+
+Known separate compatibility issue observed during this verification:
+Snake collision/game-over invokes speaker ports 43h/42h/61h. These remain
+unsupported and stop the guest; the pointer/dialog patch does not add audio.

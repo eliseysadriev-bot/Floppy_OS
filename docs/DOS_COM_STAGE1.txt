@@ -204,3 +204,28 @@ per 16 batched bytes. No guest machine code executes on the native CPU.
 The original Snake COM remains byte-for-byte unchanged. Tests check all
 64000 copied/filled bytes, final registers/flags, controls and one-second
 movement, as well as native File menu persistence during game redraws.
+
+Mouse responsiveness and movable System dialogs (2026-12-04)
+The author reported mouse lag during games and flicker in the exit question.
+Execution now yields to native input after at most 1024 decoded instructions.
+Continuations keep the remaining per-tick work budget; a continuation avoids
+HLT only while the guest is running without a modal question or minimize.
+COM pointer movement bypasses the desktop retrace wait. Retained UI drawing
+restores the pointer before preparing frames, preserving native registers.
+
+The graphics renderer compares 320-byte source rows against a private copy
+at 0x980000. It expands only changed rows into an 800x520 cached surface at
+0x990000. Full native redraws reuse this surface, rather than reconverting
+all pixels. Palette changes invalidate the cache; a new program resets it.
+The cache lies inside the existing high-memory hibernation snapshot.
+
+COM System questions/errors can be dragged by the title bar and are clamped
+to the screen including their shadow. Buttons and File menu hit rectangles
+follow the new origin. Holding a stationary button/title no longer repeatedly
+redraws the entire application. A new guest starts with the centered question.
+Tests check preserved budgets across 1024-instruction handoffs, real Snake
+control, dialog movement, stationary hold and Cancel after moving the window.
+
+Known separate compatibility issue observed during this verification:
+Snake collision/game-over invokes speaker ports 43h/42h/61h. These remain
+unsupported and stop the guest; the pointer/dialog patch does not add audio.

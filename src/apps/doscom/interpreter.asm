@@ -313,10 +313,19 @@ g_pop:
 g_slice:
     mov [g_slice_sp], esp
     call comx_tick
+    cmp byte [com_yield], 0
+    jne .resume
     mov dword [g_budget], 2000
     cmp byte [g_video], 0x13
-    jne .next
+    jne .resume
     mov dword [g_budget], 100000
+.resume:
+    mov byte [com_yield], 0
+    mov dword [COM_STATE+0x1C4], 1024
+    jmp .next
+.yield:
+    mov byte [com_yield], 1
+    ret
 .next:
     cmp byte [g_wait], 0
     jne .done
@@ -324,8 +333,11 @@ g_slice:
     je .done
     cmp byte [g_fault], 0
     jne .done
+    cmp dword [g_budget], 0
+    jle .done
+    dec dword [COM_STATE+0x1C4]
+    js .yield
     dec dword [g_budget]
-    js .done
     inc dword [g_steps]
     mov ax, [G_IP]
     mov [g_start], ax

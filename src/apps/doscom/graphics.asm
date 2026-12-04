@@ -10,6 +10,11 @@ g_status equ COM_STATE+0x22C
 g_best equ COM_STATE+0x230
 g_acmode equ COM_STATE+0x231
 g_acsel equ COM_STATE+0x232
+g_hostvalid equ COM_STATE+0x233
+g_force equ COM_STATE+0x234
+g_cachevalid equ COM_STATE+0x235
+g_cache_y equ COM_STATE+0x238
+g_cache_h equ COM_STATE+0x23C
 
 c_display_init:
     pushad
@@ -23,6 +28,8 @@ c_display_init:
     jb .title
     mov byte [c_title+ecx-4], 0
 .title:
+    mov byte [g_hostvalid], 0
+    mov byte [g_cachevalid], 0
     mov dword [g_video], 3
     mov dword [g_pwrite], 0
     mov dword [g_pread], 0
@@ -375,17 +382,40 @@ c_graphics_draw:
     cmp byte [g_pdirty], 0
     je .mapped
     call c_map_palette
+    mov byte [g_cachevalid], 0
 .mapped:
     xor ebp, ebp
 .row:
-    mov eax, ebp
-    imul eax, 200
-    xor edx, edx
-    mov ecx, 520
-    div ecx
-    imul eax, 320
+    imul eax, ebp, 320
     lea esi, [COM_VRAM+eax]
-    mov edi, COM_GLINE
+    lea edi, [COM_PREVIOUS+eax]
+    cmp byte [g_cachevalid], 0
+    je .changed
+    mov ecx, 80
+    repe cmpsd
+    je .next
+.changed:
+    imul eax, ebp, 320
+    lea esi, [COM_VRAM+eax]
+    lea edi, [COM_PREVIOUS+eax]
+    mov ecx, 80
+    rep movsd
+    imul eax, ebp, 13
+    add eax, 4
+    xor edx, edx
+    mov ecx, 5
+    div ecx
+    mov [g_cache_y], eax
+    imul edi, eax, 800
+    add edi, COM_SURFACE
+    imul eax, ebp, 13
+    add eax, 17
+    xor edx, edx
+    div ecx
+    sub eax, [g_cache_y]
+    mov [g_cache_h], eax
+    imul esi, ebp, 320
+    add esi, COM_VRAM
     xor ebx, ebx
     mov ecx, 800
 .pixel:
@@ -399,36 +429,65 @@ c_graphics_draw:
     inc esi
 .same:
     loop .pixel
-    mov eax, COM_GLINE
+    mov edx, [g_cache_h]
+    dec edx
+.duplicate:
+    lea esi, [edi-800]
+    mov ecx, 200
+    rep movsd
+    dec edx
+    jnz .duplicate
+    cmp byte [g_force], 0
+    jne .next
+    mov edi, [g_cache_y]
+    imul eax, edi, 800
+    add eax, COM_SURFACE
+    add edi, 80
+    mov edx, [g_cache_h]
+    call .copy
+.next:
+    inc ebp
+    cmp ebp, 200
+    jb .row
+    mov byte [g_cachevalid], 1
+    cmp byte [g_force], 0
+    je .done
+    mov eax, COM_SURFACE
+    mov edi, 80
+    mov edx, 520
+    call .copy
+.done:
+    mov byte [g_force], 0
+    mov byte [g_vdirty], 0
+    popad
+    ret
+.copy:
     mov ebx, 800
     mov ecx, 800
-    mov edx, 1
     xor esi, esi
-    lea edi, [ebp+80]
     call frame_copy
-    jc .next
+    jc .copied
+    ; Legacy framebuffer fallback, still bounded and clipped.
+    mov esi, eax
+    mov [r_y], edi
     mov dword [r_w], 1
     mov dword [r_h], 1
+.legacyrow:
     mov dword [r_x], 0
-    lea eax, [ebp+80]
-    mov [r_y], eax
-    xor ecx, ecx
-.slow:
-    movzx eax, byte [COM_GLINE+ecx]
+    mov ecx, 800
+.legacypixel:
+    movzx eax, byte [esi]
+    inc esi
     mov [r_c], eax
     pushad
     call fill_rect
     popad
     inc dword [r_x]
-    inc ecx
-    cmp ecx, 800
-    jb .slow
-.next:
-    inc ebp
-    cmp ebp, 520
-    jb .row
-    mov byte [g_vdirty], 0
-    popad
+    loop .legacypixel
+    inc dword [r_y]
+    dec edx
+    jnz .legacyrow
+.copied:
     ret
 
 %include "src/apps/doscom/vga_palette.inc"

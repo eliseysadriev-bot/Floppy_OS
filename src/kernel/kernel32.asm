@@ -140,7 +140,17 @@ desktop_loop:
     call cursor_hide
     call fs3_alert_draw
 .no_fs3_alert:
+    cmp byte [com_active], 0
+    je .sleep
+    cmp byte [com_paused], 0
+    jne .sleep
+    cmp byte [COM_STATE+2], 0
+    jne .sleep
+    cmp byte [com_yield], 0
+    jne .awake
+.sleep:
     hlt
+.awake:
     call keys
     call tv_resume
     cmp byte [fs3_alert_active], 0
@@ -162,6 +172,8 @@ desktop_loop:
     je .main
     mov byte [m_dirty], 0
     cmp byte [tv_active], 0
+    jne .mouse_dispatch
+    cmp byte [com_active], 0
     jne .mouse_dispatch
     call paint_sync
 .mouse_dispatch:
@@ -5685,6 +5697,14 @@ com_try_open:
 .no:pop eax
     popad
     stc
+    ret
+com_cursor_ready:
+    pushad
+    cmp byte [render_ready], 0
+    je .done
+    call cursor_show
+.done:
+    popad
     ret
 com_cursor:
     mov [cu_kind], al

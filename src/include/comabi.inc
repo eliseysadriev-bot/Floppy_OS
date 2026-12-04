@@ -25,6 +25,10 @@ comx_popall equ COMX_CODE+0x2E
 comx_iret equ COMX_CODE+0x33
 comx_dos equ COMX_CODE+0x38
 comx_block equ COMX_CODE+0x3D
+comx_dialog_draw equ COMX_CODE+0x42
+com_yield equ COM_STATE+0x1C0
+COM_PREVIOUS equ 0x980000
+COM_SURFACE equ 0x990000
 com_active equ COM_STATE
 com_paused equ COM_STATE+1
 com_open equ COM_CODE+0x10
