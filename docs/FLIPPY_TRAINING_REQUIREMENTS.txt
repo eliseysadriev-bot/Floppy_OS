@@ -1,0 +1,56 @@
+Flippy learning mode: agreed requirements
+Date: 2026-12-05
+Status: requirements agreed; native implementation has not started.
+The earlier browser prototypes are not the approved final design.
+
+Name and artwork
+The current mascot name is Flippy. This supersedes the earlier spelling
+Flippi and the earlier fox concept. Flippy is a mouse.
+Create a new drawing inspired by the mouse from Xanex OS, retaining its
+character. It should look closer to a real small mouse, not a clothed human.
+Place Flippy near the interface element being explained.
+
+Interface
+Use the established Floppy OS black, white, gray and blue interface palette.
+Yellow is forbidden in the interface. Use the existing font, button shadows,
+spacing, press/release/cancel behavior and pointer conventions.
+The instruction is a rectangular panel without a title, following the Xanex
+OS reference in concept. Its position changes with the current task so that
+it does not cover the element being explained. Mark the current target with
+both an arrow and a frame, using the permitted palette.
+
+Version 2.0 scope
+Flippy has a few discrete poses, such as pointing, waiting and reacting to
+success. Do not add walking/leading animation in version 2.0.
+Teach mouse use, basic keyboard use and orientation on the desktop.
+Begin with exercises in a separate training environment, then transition to
+the actual OS desktop. The lesson does not block unrelated OS controls.
+Next is always available, including before the requested action is completed;
+the user may skip a task. Do not require task completion to enable Next.
+Remember the last step across closing/rebooting. When launched again, offer
+to continue or start over. On an exit request, ask whether the user wants to
+end the training through the existing native System confirmation behavior.
+
+Installed entry point
+Create flopsys/train/train.efp inside the installed guest filesystem.
+This is not a request for a new flopsys directory in the host source tree.
+EFP expands to Executable File Program, as specified by the author.
+The path/name is agreed. The binary format, execution mechanism, whether EFP
+is a general native executable format, and any automatic first-run prompt
+have not yet been agreed. Do not infer an automatic launch from this path.
+
+Version 3.0: future work explicitly requested by the author
+Add walking animation in which Flippy moves across the screen and leads the
+user to the required location.
+Extend the learning content to opening programs and working with files.
+Keep these additions outside the agreed version 2.0 implementation scope.
+
+Open design questions
+Exact sprite dimensions, viewing angle and final appearance of each pose.
+Whether EFP is general-purpose or initially specific to this training entry.
+Whether to offer training automatically after installation, in addition to
+manual launch through train.efp.
+
+Before implementation
+Resolve the open questions and agree the artwork/layout before coding the
+native training flow. Preserve the existing OS UI rules and unrelated code.

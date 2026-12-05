@@ -2966,3 +2966,19 @@ System transfer behavior to match the project's established window rules.
 2026-12-04: The author selected a mouse named Flippi as the guide for the
 planned learning/tutorial mode. This replaces the earlier fox mascot idea.
 The mascot appearance and final lesson design still require agreement.
+
+2026-12-05: Agreed learning requirements (supersedes earlier prototypes).
+The mouse is now named Flippy, not Flippi. Use a new drawing in the spirit
+of the Xanex OS mouse, closer to a real small mouse, placed near the element
+being explained. Rectangular instruction panel without a title; relocate it
+per task; mark targets with both arrow and frame. Interface colors remain
+black/white/gray/blue; no yellow. Preserve native font, shadows and controls.
+For 2.0 use a few discrete poses. Teach mouse, keyboard and desktop basics:
+first exercises in a training environment, then the actual desktop. Do not
+block other OS controls. Next is always available to skip tasks. Persist the
+last step and offer Continue/Start over. Confirm ending the training.
+Installed guest entry: flopsys/train/train.efp. EFP = Executable File Program.
+General EFP format/execution and automatic launch behavior remain undecided.
+For 3.0: walking/leading Flippy animation, plus program-launch/file-work lessons.
+Details and pending questions: docs/FLIPPY_TRAINING_REQUIREMENTS.txt.
+Native implementation has not started; earlier browser demos are provisional.

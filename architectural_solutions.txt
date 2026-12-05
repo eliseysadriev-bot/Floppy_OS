@@ -368,6 +368,12 @@ document for the tested hash and limits of the input/timer approximation.
 
 Learning mascot
 
-On 2026-12-04 the author chose a mouse named Flippi to guide the planned
-learning mode. The earlier fox concept is superseded. The final appearance
-and lesson design have not yet been agreed.
+The author selected a mouse named Flippy; the spelling was finalized on
+2026-12-05 and supersedes Flippi. The earlier fox concept is superseded.
+The agreed version 2.0 learning flow begins in a training environment and
+then moves to the desktop, with non-blocking guidance and skippable steps.
+The installed guest entry is flopsys/train/train.efp; EFP expands to
+Executable File Program. A general EFP runtime is not yet specified.
+Walking animation and program/file lessons are deferred to version 3.0.
+The final artwork still requires agreement. The current requirements and
+open questions are recorded in docs/FLIPPY_TRAINING_REQUIREMENTS.txt.
