@@ -2982,3 +2982,9 @@ General EFP format/execution and automatic launch behavior remain undecided.
 For 3.0: walking/leading Flippy animation, plus program-launch/file-work lessons.
 Details and pending questions: docs/FLIPPY_TRAINING_REQUIREMENTS.txt.
 Native implementation has not started; earlier browser demos are provisional.
+
+2026-12-05: Flippy follow-up decisions (answers 15-18).
+Use side view and tentatively 48x48 pixels; review size in the mockup.
+For now .efp is specific to the training entry; discuss a general format later.
+After installation, offer training once rather than starting it automatically.
+Native implementation still awaits artwork/layout agreement.

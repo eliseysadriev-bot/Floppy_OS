@@ -9,6 +9,8 @@ Flippi and the earlier fox concept. Flippy is a mouse.
 Create a new drawing inspired by the mouse from Xanex OS, retaining its
 character. It should look closer to a real small mouse, not a clothed human.
 Place Flippy near the interface element being explained.
+Draw Flippy in side view. The tentative sprite size is 48x48 pixels;
+review its size in the mockup before native implementation.
 
 Interface
 Use the established Floppy OS black, white, gray and blue interface palette.
@@ -35,9 +37,12 @@ Installed entry point
 Create flopsys/train/train.efp inside the installed guest filesystem.
 This is not a request for a new flopsys directory in the host source tree.
 EFP expands to Executable File Program, as specified by the author.
-The path/name is agreed. The binary format, execution mechanism, whether EFP
-is a general native executable format, and any automatic first-run prompt
-have not yet been agreed. Do not infer an automatic launch from this path.
+For now, EFP is specific to the training launch entry. Discuss a general
+executable format separately later; it is not part of this agreement.
+After installation, offer training once and let the user choose whether to
+start it. Do not automatically start the lesson. Manual launch remains
+available through train.efp. The binary execution mechanism remains an
+implementation detail to resolve within this limited scope.
 
 Version 3.0: future work explicitly requested by the author
 Add walking animation in which Flippy moves across the screen and leads the
@@ -46,10 +51,8 @@ Extend the learning content to opening programs and working with files.
 Keep these additions outside the agreed version 2.0 implementation scope.
 
 Open design questions
-Exact sprite dimensions, viewing angle and final appearance of each pose.
-Whether EFP is general-purpose or initially specific to this training entry.
-Whether to offer training automatically after installation, in addition to
-manual launch through train.efp.
+The final appearance of each pose and the panel layout require a mockup.
+The 48x48 sprite size is tentative until reviewed in that mockup.
 
 Before implementation
 Resolve the open questions and agree the artwork/layout before coding the
