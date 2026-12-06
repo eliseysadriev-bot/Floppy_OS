@@ -944,8 +944,11 @@ sys_run:
     jne .n9
     jmp 0x54010                        ; FloCalendar.sys: same cal_open entry as Main -> Programs
 .n9:
+    cmp ebx, 10                       ; legacy FloBoil.sys alias
+    je .boil
     cmp ebx, 8
     jne .n8
+.boil:
     jmp boil_open                       ; FloBoil.sys
 .n8:cmp ebx, 7
     jne .n7
@@ -2330,7 +2333,7 @@ s_nt3       db "Rename", 0
 s_nt4       db "New paint", 0
 nm_ttl_tab  dd s_nt1, s_nt2, s_nt3, s_nt4
 s_ok        db "OK", 0
-run_names   db "FloText.sys", 0, "FloFile.sys", 0, "FloCalc.sys", 0, "FloPaint.sys", 0, "FloTasks.sys", 0, "FloItge.sys", 0, "FloClock.sys", 0, "FloTerm.sys", 0, "FloBoil.sys", 0, "FloCalendar.sys", 0
+run_names   db "FloText.sys", 0, "FloFile.sys", 0, "FloCalc.sys", 0, "FloPaint.sys", 0, "FloTasks.sys", 0, "FloItge.sys", 0, "FloClock.sys", 0, "FloTerm.sys", 0, "boil.sys", 0, "FloCalendar.sys", 0, "FloBoil.sys", 0
             db 0
 
 ; Окно Settings у файла или папки: два раздела File и Format

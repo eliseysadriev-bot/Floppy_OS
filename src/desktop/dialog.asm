@@ -284,7 +284,14 @@ dlg_draw:
     cmp eax, ebp
     jne .n
     mov edi, 1
-.n: mov eax, ebp
+.n: push edi
+    mov eax, ebp
+    add al, 42
+    mov dl, 3
+    call ui_button_state
+    pop eax
+    or edi, eax
+    mov eax, ebp
     imul eax, 56
     add eax, 88
     mov ebx, 42
@@ -301,8 +308,12 @@ dlg_draw:
     mov ebx, 42
     mov ecx, 48
     mov edx, 36
+    mov al, 62
+    mov dl, 3
+    call ui_button_state
+    mov eax, 256
+    mov edx, 36
     mov esi, s_up
-    xor edi, edi
     call wbtn
 .na:cmp byte [d2_dlg], 2               ; при открытии поля имени нет
     jne .dn
@@ -338,12 +349,20 @@ dlg_draw:
     add eax, [cw_y]
     mov [t_y], eax
     mov dword [r_c], C_BLACK
+    cmp byte [ui_btn_owner], 3
+    jne .selected_row
+    mov eax, ebp
+    add al, 180
+    cmp al, [ui_btn_id]
+    je .row_highlight
+.selected_row:
     cmp byte [d2_dlg], 2
     jne .dr2
     movzx eax, byte [dl_scr]
     add eax, ebp
     cmp al, [dl_sel]
     jne .dr2
+.row_highlight:
     push esi                            ; выбранный файл: чёрная плашка, белые буквы
     call strlen
     shl ecx, 4
@@ -935,6 +954,18 @@ dlg_sel_move:
 ; Клавиша в диалоге (al - символ)
 dlg_key:
     pushad
+    cmp byte [drag], 0
+    je .not_dragging
+    cmp al, 27                         ; cancel only the active outline drag
+    jne .r                             ; do not edit/close while context is swapped
+    call outline
+    call swap_ctx
+    mov byte [drag], 0
+    mov byte [d_ctx], 0
+    mov byte [cu_kind], 0
+    call redraw
+    jmp .r
+.not_dragging:
     cmp al, 5                           ; Ctrl+E = File > Exit on top modal
     jne .not_ctrl_e
     cmp byte [d2_conf], 0

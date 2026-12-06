@@ -2591,7 +2591,13 @@ swap_ctx:
     xchg eax, [esi + 8]
     mov [mw], eax
     mov eax, [mh]
+    cmp byte [d_ctx], 2
+    jne .height_contiguous
+    xchg eax, [dlg_h]                  ; Save/Open height is not next to dlg_w
+    jmp .height_swapped
+.height_contiguous:
     xchg eax, [esi + 12]
+.height_swapped:
     mov [mh], eax
     ret
 
@@ -4272,6 +4278,17 @@ mouse_event:
 .ntm1:
     cmp byte [d2_dlg], 0
     je .nd1
+    cmp al, 42                         ; disk choices, Up and list rows
+    jb .dlg_check_regular
+    cmp al, 44
+    jbe .dlg_regular_down
+    cmp al, 62
+    je .dlg_regular_down
+    cmp al, 180
+    jb .dlg_check_regular
+    cmp al, 192
+    jbe .dlg_regular_down
+.dlg_check_regular:
     cmp al, 53                         ; Save / Open
     je .dlg_regular_down
     cmp al, 54                         ; Cancel

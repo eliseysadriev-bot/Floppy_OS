@@ -2988,3 +2988,13 @@ Use side view and tentatively 48x48 pixels; review size in the mockup.
 For now .efp is specific to the training entry; discuss a general format later.
 After installation, offer training once rather than starting it automatically.
 Native implementation still awaits artwork/layout agreement.
+
+2026-12-06: Boil launch and Save/Open dialog fixes.
+FloFile recognizes boil.sys and retains the legacy FloBoil.sys alias.
+Save/Open drag context swaps the actual separate height, preserving filesystem
+list metadata. Escape cancels an active outline drag without closing the dialog.
+Disk choices, Up and list rows use press feedback and activate on release
+inside the original target; release outside cancels. Keyboard navigation is
+unchanged when no window drag is active.
+QEMU checks: both Boil names, Open drag/resize, unchanged list metadata,
+folder press/release/cancel, Up, file selection and Save drag cancellation.
