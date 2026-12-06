@@ -1,0 +1,449 @@
+Floppy OS architecture and maintenance map
+
+Updated: 2026-12-06
+Code baseline: 58a9689 (before this documentation-only change).
+This describes the current implementation, not every planned 2.0 feature.
+All paths below are relative to the repository root unless stated otherwise.
+
+1. Purpose and sources of truth
+
+Floppy OS is a BIOS-booted, 32-bit protected-mode x86 system written in NASM.
+It uses a flat address space, fixed memory regions, directly called native
+application modules, an event-driven graphical desktop and ATA PIO storage.
+Native modules share kernel privileges and memory; they are not isolated
+processes. DOS guests run through an interpreter, not as native x86 processes.
+
+The main working directory is C:/Floppy_OS/Floppy_2.0.
+The working backup is C:/Floppy_OS/Floppy_2.0_резервная_копия.
+The configured chat working directory may differ from the actual repository;
+check the real path and git status before editing or building.
+
+Use the code and build scripts for current behavior. Use zametki.txt for
+requirements/history, architectural_solutions.txt for naming/design reasons,
+and docs/ for detailed change notes. Some old documents and comments describe
+intermediate or untested states. For example, docs/PROJECT_STRUCTURE.txt
+still mentions FSM2 and says the source rearrangement was untested; that is
+not a description of the current native filesystem or current test coverage.
+The source is being developed toward 2.0; remaining 1.1 labels are intentional
+until the author's final version-label update.
+
+AGENTS.md and .cursor/rules/scrollbar-cursor.mdc contain repository rules.
+Use the existing native font, palette, shadows, buttons and pointer behavior.
+Interface colors are black, white, gray and blue; yellow is not an interface
+color. Editors can still use all 16 image/text colors. System text files and
+architecture notes are English. Do not invent extra features while fixing one.
+
+2. Repository map
+
+src/boot/       BIOS boot sector and fixed real-mode boot-selection entry.
+src/kernel/     Kernel entry/event loop, installation, storage-facing shared
+                services, rendering, errors, hibernation and program profiles.
+src/desktop/    Desktop/windows, dialogs, fonts, translation, help, terminal,
+                TVOS, power controls, loading screen and window state.
+src/filesystems/ ATA PIO, native FSM3, virtual volumes, streaming, copy, trash,
+                integrity checks, and the FAT12 input backend.
+src/apps/       Separately assembled native modules and the DOS interpreter.
+src/include/    Fixed addresses, shared variable layouts, jump-table lists,
+                macros, memory/extension contracts and Russian font data.
+assets/cursors/ PNG cursor artwork; runtime cursor data also lives in
+                src/kernel/cursor_art.inc. PNG changes alone are not loaded
+                by the OS at runtime or automatically converted by build.bat.
+assets/taskbar_icons/ Retained artwork from older taskbar work; its presence
+                does not mean the removed taskbar is active.
+tools/tests/    Python fixtures and QEMU integration checks.
+docs/           Detailed historical/feature notes, including FAT12 and DOS.
+exchange/       Host input files exported by QEMU as I:/downloads.
+
+Root *.bin files and pm.img are generated build outputs. disk_o.img holds
+persistent O: data. These images/binaries and exchange/ are ignored by Git.
+A source push alone does not publish updated local disk contents or a release.
+
+3. Build, run and image ownership
+
+build.bat and build.sh assemble these modules, then concatenate them:
+boot, kernel32, calcsys, textsys, paintsys, filesys, boilsys, itgesys,
+calendarsys. Native output is raw binary, not an ELF/PE linked executable.
+Each module specifies its own address and reserves its fixed image size.
+
+Both build scripts create pm.img and then invoke run.bat/run.sh. A full build
+replaces pm.img; it is not an in-place, data-preserving update of an existing
+installation. Protect working images before rebuilding. To test a patch,
+assemble in a disposable directory and boot a copy, preserving the original
+filesystem, settings and hibernation data. Do not change build.bat casually.
+
+The ordinary launcher attaches:
+IDE index 0: pm.img (normal C: system installation).
+IDE index 1: disk_o.img (created blank at 64 MiB if absent).
+IDE index 2: QEMU FAT12 view of exchange/, with a temporary snapshot layer.
+IDE index 3: optional dos.img for the separate DOS boot option.
+
+The shell/device tables select the installed system disk; inspect boot_main,
+sys_dsk and the disk table when diagnosing a non-default installation.
+Old disk_i.img/fat12.img files are not used by the standard launchers.
+run.bat defaults PC Speaker audio to dsound; run.sh defaults to sdl.
+QEMU and FLOPPY_AUDIO_DRIVER environment variables can override launcher choices.
+
+4. Exact boot/image layout
+
+All LBA values below use 512-byte sectors. Changing a module size is a layout
+change: update the loader, concatenation, extension loaders, installation,
+hibernation and tests together, not just one MODSIZE constant.
+
+LBA 0:       boot.bin, 1 sector; BIOS loads it at 0x7C00.
+LBA 1:       kernel32.bin, 256 sectors; RAM 0x10000.
+LBA 257:     calcsys.bin, 8 sectors; RAM 0x30000.
+LBA 265:     textsys.bin, 16 sectors; RAM 0x34000.
+LBA 281:     paintsys.bin, 32 sectors; RAM 0x38000.
+LBA 313:     filesys.bin, 48 sectors; RAM 0x42000.
+LBA 361:     boilsys.bin, 12 sectors; RAM 0x3C000.
+LBA 373:     itgesys.bin, 64 sectors; RAM 0x48000.
+LBA 437:     calendar native module, 16 sectors; final RAM 0x54000.
+LBA 453-479: DOS COM extension, 27 sectors; RAM 0x900000.
+LBA 480:     CMAN installation marker.
+LBA 481:     reserved; preserve it during boot-code-only updates.
+LBA 482:     SETG settings sector, including existing welcome preferences.
+LBA 483-511: FAT12/COM compatibility extension bundle, RAM 0x940000.
+LBA 512:     normal physical-volume FSM3 header; filesystem follows it.
+
+The 0x941000 COM compatibility code is packaged within the extension bundle
+loaded from LBA 483. Do not treat it as another independent disk image.
+
+calendarsys.bin is also the container for those extensions and image padding.
+It is much larger than the 8 KiB calendar module itself. Its tail provisions
+the filesystem volume and hibernation area so concatenation produces pm.img.
+A provisioned pm.img is 96 MiB: first 64 MiB for the native volume, followed by
+a layout-signature sector (FHSP), commit sector and hibernation storage.
+See src/include/hibernate_layout.inc for the authoritative constants.
+
+Boot flow:
+- src/boot/boot.asm uses BIOS INT 13h extensions to read the kernel/modules.
+- It calls the real-mode entry at physical 0x2F400. bootmenu.asm still exists
+  and implements boot selection; the GUI loading cover is a separate layer.
+- It reads BIOS memory/font information, selects 800x600 16-color graphics,
+  enables A20, installs a flat GDT, enters protected mode and jumps to 0x10000.
+- The calendar is initially read at 0x50000, then moved to 0x54000 before
+  0x50000 is reused for filesystem buffers. calendar_reload_ata reloads it
+  from the installed primary image later in startup.
+- kernel32.asm start initializes hibernation bookkeeping, fonts, rendering,
+  loading cover, disks/extensions/settings/system files and input interrupts.
+- It chooses installer, welcome, desktop or TVOS; desktop_loop handles events.
+
+src/desktop/bootsplash.asm implements the System/loading progress cover.
+src/desktop/loading.asm provides existing wait/splash behavior for operations.
+
+5. Native module interface: addresses are contracts
+
+The *sys.asm wrappers own the module header, jump table and fixed variables.
+Most module code lives in *_body.asm. The kernel calls module jump entries;
+modules call kernel entries through src/include/kapilist.inc.
+
+KJ=0x10010 is the kernel jump table. KV=0x10200 is shared kernel state.
+Each API entry is a 5-byte near jump. Existing entries must keep their order.
+Module lists include mapilist.inc (calculator), tapilist.inc (text),
+papilist.inc (paint), fapilist.inc (files), bapilist.inc (Boil) and
+iapilist.inc (Itge); calendar entries are in its wrapper/calendar_api.inc.
+The corresponding *vars.inc files define fixed shared module-state offsets.
+Do not insert variables in the middle of those exported layouts.
+
+Important current capacity: kapilist.inc has 99 actual KAPI entries.
+16 + 99*5 = 511 bytes, immediately before KV at offset 512. Only one padding
+byte remains. Another ordinary entry cannot simply be appended to this table;
+a compatible extension/trampoline design is needed before adding more KAPI.
+Module jump tables also have reserved space; append only if that space fits.
+
+Parameters, outputs, register preservation and CF meanings are per function.
+Read the function contract and callers together. Many storage APIs use CF=1
+for failure, but stream EOF is a special case. Avoid assuming that a helper
+preserves EAX, EDX, the current mounted disk or filesystem folder context.
+
+The kernel is 256 sectors. bootmenu.asm has a fixed offset of 0x1F400 inside
+that binary. program_title.asm is included after the real-mode boot code,
+inside the remaining padding, to avoid moving the fixed boot entry. Keep
+both the pre-menu size and the final kernel size within their boundaries.
+
+6. Memory ownership
+
+There is no general heap-based application isolation. Buffers are assigned
+fixed addresses. Before adding/changing any buffer, inspect its full range,
+other users, minimum-RAM checks and the hibernation snapshot ranges.
+
+0x50000..0x507FF: FS header/FAT/catalog/identification sector buffers.
+0x54000:         relocated native calendar module.
+0x60000:         KBSS scratch buffers; size in kconst.inc.
+0x90000:         initial protected-mode stack top.
+0xA0000:         planar VGA aperture, not a linear 800x600 byte framebuffer.
+0x100000:        legacy scroll-frame scratch surface.
+0x180000:        FloText small-document buffer.
+0x190000:        shared clipboard storage.
+0x1A0000:        FloTerm history; related command buffers are nearby.
+0x200000:        FloPaint 680x500 indexed canvas.
+0x400000:        DATA_BUF used by older whole-file APIs.
+0x500000:        FloPaint undo snapshots; ten 340000-byte slots.
+0x900000 range:  COM code/state/private guest memory/VGA and FAT12 services;
+                use comabi.inc and fat12abi.inc for exact non-overlap ranges.
+0xA00000 range:  FloItge pictures/text/layout/undo/export buffers; exact map
+                is at the top of itge_body.asm.
+0xD00000:        retained render canvas, with front copy at 0xD80000 and dirty
+                row bounds at 0xE00000. Do not reuse these for app scratch.
+0x1000000:       FloText long-document buffer (4 MiB), followed by staging,
+                line index and long clipboard, through the 29 MiB boundary.
+
+Use the constants in the owning source instead of copying this list into
+new code. Low-RAM rendering/editor fallbacks exist. Combined-feature tests
+normally use 96 or 128 MiB; this is a test configuration, not a claim that
+every feature has the same minimum-memory requirement.
+
+7. Filesystems and disk context
+
+src/filesystems/fs.asm owns ATA PIO, mount/format/device context and the old
+public file_read/file_write/directory entry points. Native writable volumes
+are FSM3. FAT12 is a separate read-only backend, not FSM2 and not a writable
+replacement for the native system disk. Names such as FAT_BUF in native code
+refer to allocation metadata; they do not imply FAT12 support on that volume.
+
+FSM3 layout/validation: fs.asm and fs3_catalog.asm.
+Creation/rename/delete/name checks: fs3_ops.asm.
+Whole-file reads: fs3_read.asm.
+Sector-streamed I/O and staged commits: fs3_stream.asm.
+Cross-volume copy: fs3_transfer.asm.
+Catalog snapshots/trash flags/permanent deletion helpers: fs3_tools.asm.
+Read-only damaged-volume alert: fs3_alert.asm.
+Virtual-disk management UI: src/filesystems/disks.asm.
+Filesystem test support: fs3_test.asm.
+
+FSM3 has 1024 catalog slots of 64 bytes. Root parent ID is 0; nested parents
+refer to catalog slot IDs. Names occupy 16 bytes including the terminating
+NUL, so the maximum name is 15 bytes. These are byte strings, not UTF-8 path
+objects. Ordinary files, directories and virtual extents use different kinds.
+Physical volumes are bounded to 64 MiB; virtual volumes to 32 MiB. Virtual
+volumes reserve extents inside an FSM3 host rather than creating host files.
+
+Global cur_drive/cur_base/cur_size and fs3_folder_id select I/O context.
+Do not change disks while a stream is active or call filesystem routines
+reentrantly from another event/debug callback. Save and restore context when
+an operation temporarily mounts another volume.
+
+Older whole-file APIs use DATA_BUF and are limited to 262143 bytes.
+Streamed native files/copy support up to 4 MiB; caller/app limits still apply.
+fs3sr_next uses CF=1 with EAX=0 for EOF, and EAX=-1 for an error. Writers stage
+new clusters and commit metadata after successful I/O; cancellation should
+preserve the old file. Interrupted operations can still require integrity
+handling; do not make a damaged mount writable to hide an error.
+
+FAT12 implementation: src/filesystems/fat12/fat12.asm.
+I: presents exchange contents below downloads. Restart QEMU after changing
+host files; this is not live folder synchronization. Both the backend and
+Floppy write guards protect the FAT input volume. Copy individual files to
+an FSM3 destination for editing. Full FAT long names, FAT16/32, FAT writes
+and recursive directory copying are not current capabilities.
+
+8. Installation and guest system files
+
+src/kernel/install.asm implements the graphical installation flow, choices,
+disk selection and installation. settings.asm persists SETG preferences.
+welcome.asm handles the existing welcome choice. app_profiles.asm defines
+Whole/Worker/Developer/User masks and reconciles installed launcher files.
+System features and TVOS are distinct from optional program launchers.
+
+src/kernel/sysinst.asm creates the installed flopsys hierarchy and records.
+Guests see flopsys/programs and flopsys/games/boil; those are not host source
+folders to create beside src/. Native .sys launcher records dispatch to
+already-loaded fixed module entries; editing an arbitrary guest .sys file
+is not equivalent to loading and linking new native code.
+
+Embedded system text lives in src/kernel/authors.inc and error_guide.inc and
+is installed as guest authors.txt/error.txt. Keep that content English.
+Changing it can require both a rebuilt image and the system-file refresh path.
+Boil's current launcher is boil.sys; FloBoil.sys remains a legacy alias.
+
+9. Desktop, input, window state and close behavior
+
+kernel32.asm owns IRQ/input collection, keys, hit testing, mouse_event,
+redraw/redraw_scene, shared buttons, clipping, primitive drawing and drag.
+Ordinary app work runs in the event loop; interrupts collect events/ticks.
+Native apps are direct callbacks, not independently scheduled processes.
+
+Desktop Main launching: click and related Main routines in kernel32.asm.
+Floating window order/focus: src/desktop/zfloat.asm (fz_top/fz_hit/fz_draw).
+Fullscreen covering/return stack: src/desktop/zorder.asm (z_hide_others,
+z_restore, z_has). A zero d2_* flag alone does not prove a session is closed:
+it can be minimized or covered by another fullscreen program.
+
+minimize.asm owns mn_mask, mn_do and mn_restore. app_resume in app_profiles.asm
+restores minimized/covered sessions before native launchers initialize fresh
+ones. Calling text_blank/paint_new/it_new during ordinary restore loses work.
+program_title.asm draws/hits the fullscreen minus/X and dispatches close.
+The minus is at x=736, the X at x=764, both y=8 with native 24x22 bounds.
+Close uses text_exit/paint_exit/itge_exit to preserve unsaved-work questions;
+File/Boil close use their ordinary handlers. Do not bypass these with a raw
+flag clear. A deliberate close followed by launch starts a new session.
+
+Dialog and Save/Open logic: src/desktop/dialog.asm. Save-changes question:
+sv_* routines in kernel32.asm. System/error question: error_core.asm.
+Native outline dragging uses drag_start/drag_move/drag_end and swap_ctx.
+Save/Open height is separate from qx0/qy0/dlg_w: its swap_ctx special case
+must be preserved. Otherwise dragging overwrites filesystem-list metadata.
+Esc during Save/Open dragging cancels the outline, not the whole dialog.
+
+Common buttons: common.asm and ui_controls.asm. Registered button rectangles
+provide held feedback and release-inside activation; release outside cancels.
+Native title controls use their own latches. Hit IDs have context-dependent
+ranges: check both kernel dispatch and owning app before reusing a number.
+Scrollbar behavior goes through shared sbar/sb_* code and the owner context;
+hovering/dragging any scrollbar part must keep the hand pointer.
+Help panels: src/desktop/help.asm; window File menus: winmenu.asm.
+Power selection and dimming: power.asm; power/hibernate handlers are separate
+from ordinary program close. FloCalendar has its own minimized flag and
+restores the existing calendar view through cal_open.
+
+10. Rendering, fonts and cursor artwork
+
+The screen is 800x600 with 16 indexed VGA colors. The current native UI font
+uses 8x16 glyph data enlarged to 16x32. flofont.inc supplies the Latin glyphs;
+rufont.inc supplies Russian glyphs. ui_tr/ru_dict.inc select translated text.
+Russian glyph codes use the existing single-byte font conventions; do not
+insert UTF-8 bytes directly into runtime strings expecting them to render.
+Measure translated strings with shared strlen and leave enough button space.
+
+render_dirty.asm owns a retained RAM canvas, last committed pixels and dirty
+scanline ranges. fill_rect/text primitives feed that canvas. frame_begin /
+frame_end in scroll_frame.asm group drawing, and render_flush uploads only
+changed eight-pixel groups to planar VGA. A scene may be recomposed in RAM
+without uploading the whole screen. "Do not redraw the screen" here means
+avoid unnecessary visible VGA writes; it does not forbid RAM composition.
+
+The low-memory path uses the older scroll-frame buffer/fallback rendering.
+The pointer is composed separately and must be preserved while unchanged
+parts stay visible. Use the existing cursor hide/show and frame contracts;
+unbalanced frame nesting or direct VGA writes can cause flicker/ghosts.
+Cursor shapes/data and dispatch: cursor_art.inc and kernel32.asm.
+Changing a cursor/tool icon requires checking its runtime data as well as
+assets/cursors PNGs; there is no automatic PNG asset pipeline in build.bat.
+
+11. Applications: where to edit
+
+FloText: src/apps/flotext/textsys.asm + text_body.asm + text_stream.asm.
+Small/grid documents and snapshots are in text_body; streamed large-file
+editing, line index, selection and staging are in text_stream. Do not infer
+current large-file support from an older comment saying all FloText is 256 KiB.
+
+FloPaint: src/apps/flopaint/paintsys.asm + paint_body.asm. Indexed canvas,
+brush/tool input, palette, drawing, undo/redo and PCF serialization live here.
+PCF1 stores image dimensions and packed 4-bit pixels.
+
+FloItge: src/apps/floitge/itgesys.asm + itge_body.asm. Styled text cells,
+layout, embedded pictures, toolbar/context tools, selection and undo live here.
+SGA2 is the document format. Export produces .sga; .pcf/.txt can be imported.
+
+FloFile: src/apps/flofile/filesys.asm includes files_body.asm, file_tools.asm
+and file_tools_ui.asm. It owns file association/launch dispatch, list/context
+menus, search, sorting, trash UI and copy/paste actions. files.asm in the same
+directory is an older implementation and is not the wrapper's active include.
+The kernel owns persistent trash metadata; the app owns its presentation.
+
+FloCalc: src/apps/flocalc/calcsys.asm + calc_body.asm.
+FloCalendar: src/apps/flocalendar/calendarsys.asm, calendar_body.asm,
+calendar_data.asm and src/desktop/calendar_api.inc.
+Boil: src/apps/flotasks/boilsys.asm + boil_body.asm. This directory also has
+"flotasks" in its name, but the actual task manager is desktop/tasks.asm.
+FloClock: src/desktop/clock.asm, compiled inside the kernel.
+FloTerm/TVOS: src/desktop/terminal.asm, tvos.asm and tvos_files.asm.
+They share command handling and disk/folder context. TVOS switches between
+the shell and a graphical program using tv_launch/tv_set_return/tv_resume.
+
+12. DOS compatibility
+
+src/apps/doscom/doscom.asm owns guest launch, host surface, File/Help,
+minimize/restore and System close questions. interpreter.asm decodes guest
+instructions/services. graphics.asm handles mode 13h and indexed conversion.
+compat.asm supplies extra instructions, virtual interrupt/timer/keyboard
+behavior and PC Speaker bridging. comabi.inc fixes its memory/service layout.
+
+A checked private guest memory/register model executes a bounded DOS .com
+subset, one guest at a time. Text and mode 13h graphics are supported with
+host scaling/16-color conversion; arbitrary DOS programs are not guaranteed.
+Guest execution yields to host input/rendering. Preserve those budgets: a
+large uninterrupted instruction slice makes the native mouse unresponsive.
+The native title omits .com. The X and File/Exit/Ctrl+E share the existing
+System confirmation; minimize pauses/restores the same guest. Guest output
+is not translated. Windows .exe and general DOS MZ loading are not implemented.
+See docs/DOS_COM_STAGE1.txt and docs/FAT12_READONLY.txt for deeper contracts;
+older stage descriptions may predate later timing, palette and UI fixes.
+
+13. Hibernation and persistence
+
+src/kernel/hibernate.asm snapshots selected low/high RAM and palette/session
+state into the provisioned system image tail. It validates metadata and build
+compatibility before resume; it is different from minimizing an application.
+The defined high snapshot ends at 0x1A00000, with staging above it. Changes to
+memory ownership must be reflected in snapshot size/ranges and RAM checks.
+
+Current fingerprint limitation: hibernate_init hashes the kernel only up to
+its pre-boot-menu 0x1F400 boundary, then the native modules. Code such as the
+new title helper after that boundary is outside this kernel CRC range. Review
+resume compatibility explicitly when changing code in that tail; do not
+assume the current fingerprint covers every executable byte.
+
+Saved document contents live in FSM3/FAT input; unsaved editor contents live
+in RAM until explicitly saved or included in a valid hibernation snapshot.
+The GUI installation/settings markers are outside the ordinary FSM3 catalog.
+A boot-code-only update must preserve sectors 480-482, filesystem data from
+sector 512 onward and the saved-session area unless invalidation is intended.
+
+14. Debugging and verification checklist
+
+Program does not launch: inspect Main click, FloFile sys_run/run_names,
+terminal/TVOS dispatch, app_require/app masks and module header/load address.
+Check that installer launcher names match dispatch names (boil.sys was a real
+example). .sys files are not general executable loaders.
+
+Work disappears after minus: inspect mn_mask, app_resume, z_has and the app
+open entry. It must restore before blank initialization. Preserve dirty flags,
+selection/caret, document identity and undo as well as visible pixel/text data.
+
+Wrong window gets input: compare fz_hit/fz_hown with fz_draw and the fullscreen
+stack, then modal routing before ordinary app routing. Check hit-ID collisions.
+
+Flicker or cursor ghosts: inspect frame depth, dirty bounds, render_flush,
+scroll owner, pointer overlap and any direct VGA access. Compare with an
+existing native control instead of adding a different drawing mechanism.
+
+Save/Open drag corrupts something: check swap_ctx and its separate dlg_h,
+outline lifecycle and keyboard cancellation while geometry is swapped.
+
+File read/write fails: inspect current volume/folder, fs_state and CF first;
+then catalog/chain validation, read-only FAT guards, API size limits and app
+format parsing. Do not auto-format an unreadable or damaged existing disk.
+
+Build does not fit: read NASM's negative TIMES/offset error, then check KAPI
+capacity, native module MODSIZE, pre-boot-menu boundary and final image size.
+Do not move a fixed address in only one file to silence the assembler.
+
+Tests under tools/tests/ include DOS text/graphics/compatibility, FAT12,
+input-folder export/transfer and the supplied Snake compatibility scenario.
+They use Python/Pillow, NASM and QEMU on disposable images; Python is a host
+test tool, not an installed guest dependency. Read each script's requirements.
+Not every recently checked GUI path has a persistent automated test script.
+For UI changes check actual press/hold/release/cancel, keyboard equivalents,
+English/Russian labels and a screenshot. For persistence compare the restored
+data/dirty state, not just the appearance of an empty window.
+
+Keep useful scripts, fixtures, logs and PNG evidence. Remove your own completed
+test images, rebuildable large calendarsys.bin outputs and duplicate raw
+screenshots after verification. Never clean unrelated Temp data by a broad
+wildcard, and do not rely on a temporary helper being a permanent project tool.
+A past accumulation of disposable images consumed about 35 GiB of host storage.
+
+15. Planned work is not current architecture
+
+Flippy training requirements are in docs/FLIPPY_TRAINING_REQUIREMENTS.txt.
+The agreed guest entry is flopsys/train/train.efp, but native training and a
+general EFP executable format are not implemented yet. Do not mark proposals
+for future apps, .exe support, a language or resolution selection as working
+features merely because they appear in notes. Keep current behavior and
+future plans distinct when updating this file.
+
+Update this map when changing boot layout, API/state offsets, memory owners,
+filesystem contracts, module wiring or window lifecycle. Record the reason
+for a design decision in architectural_solutions.txt and dated requirements
+or findings in zametki.txt; this file is the current implementation map.
