@@ -16,3 +16,6 @@ IAPI it_save
 IAPI it_ep_go
 
 IAPI itge_wheel
+
+; Ordinary close route, including the unsaved-work question.
+IAPI itge_exit

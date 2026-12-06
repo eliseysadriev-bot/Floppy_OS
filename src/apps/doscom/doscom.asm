@@ -517,6 +517,8 @@ c_mouse:
     je .help
     cmp edi, 3
     je .minimize
+    cmp edi, 11                        ; title X uses the normal close confirmation
+    je .ask
     cmp edi, 4
     je .ask
     cmp edi, 5
@@ -790,14 +792,21 @@ c_hit:
 .surface:
     cmp ebx, 38
     jae .toolbar
-    cmp eax, 764
-    jb .none
-    cmp eax, 788
-    jae .none
     cmp ebx, 8
     jb .none
     cmp ebx, 30
     jae .none
+    cmp eax, 736
+    jb .none
+    cmp eax, 760
+    jb .title_min
+    cmp eax, 764
+    jb .none
+    cmp eax, 788
+    jae .none
+    mov al, 11
+    ret
+.title_min:
     mov al, 3
     ret
 .toolbar:
@@ -927,9 +936,20 @@ c_draw:
     jne .minusstate
     inc edi
 .minusstate:
-    mov eax, 764
+    mov eax, 736
     mov ebx, 8
     call mbtn
+    call c_hit
+    xor edi, edi
+    cmp al, 11
+    jne .closestate
+    cmp byte [c_press], 11
+    jne .closestate
+    inc edi
+.closestate:
+    mov eax, 764
+    mov ebx, 8
+    call xbtn
     popad
     cmp byte [g_video], 0x13
     jne .text

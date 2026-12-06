@@ -5866,5 +5866,6 @@ fat12_geometry:
     mov ecx, [cur_size]
     ret
 %include "src/boot/bootmenu.asm"
+%include "src/desktop/program_title.asm"
 times 256 * 512 - ($ - $$) db 0
 

@@ -16,3 +16,6 @@ PAPI paint_open_link
 
 ; ECX=size, DATA_BUF contains a white default PCF; existing canvas unchanged.
 PAPI paint_blank_pcf
+
+; Ordinary close route, including the unsaved-work question.
+PAPI paint_exit

@@ -3019,3 +3019,15 @@ QEMU checks: real minus clicks followed by Main launches preserve unsaved
 FloText content/dirty state, FloPaint canvas/undo/dirty state, FloItge content,
 FloFile directory, FloTerm command/history and Boil state. Covered FloText
 restoration and fresh initialization after explicit close were also checked.
+
+2026-12-06: Fullscreen titlebar close control.
+FloText, FloFile, FloPaint, FloItge, Boil and the DOS COM host now show the
+native X at the former minus position; the minus moves 28 pixels left.
+Both controls use hand hover, held feedback and release-inside activation.
+Close invokes each program ordinary exit route, including the unsaved-work
+question for editors and the existing System close question for DOS guests.
+Paint/Itge exit entries were appended without changing existing module APIs.
+The shared title helper occupies existing kernel padding after the fixed
+boot-menu entry; image layout and user data remain unchanged.
+QEMU checks: title geometry/feedback/cancel, minimize and restore, editor
+questions and cancellation, File/Boil close, DOS close/cancel and pause/restore.

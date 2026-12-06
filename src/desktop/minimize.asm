@@ -65,16 +65,7 @@ mn_pdraw:
 .l: mov esi, [mn_fl + edx * 4]
     cmp byte [esi], 0
     je .n
-    xor edi, edi
-    lea ecx, [edx + 1]
-    cmp cl, [mn_pr]
-    jne .d
-    cmp cl, [mn_ov]
-    jne .d
-    inc edi
-.d: mov eax, 764
-    mov ebx, 8
-    call mn_btn
+    call program_title_draw
 .n: inc edx
     cmp edx, 11
     jb .l
@@ -263,18 +254,7 @@ mn_find:
     mov esi, [mn_fl + edx * 4]
     cmp byte [esi], 0
     je .pnext
-    mov eax, [m_x]
-    mov ebx, [m_y]
-    cmp eax, 764
-    jb .out
-    cmp eax, 788
-    ja .out
-    cmp ebx, 8
-    jb .out
-    cmp ebx, 30
-    ja .out
-    mov eax, edx
-    inc eax
+    call program_title_hit
     mov [mn_ov], al
     jmp .out
 .pnext:
@@ -338,6 +318,13 @@ mn_release:
     jne .done
     cmp al, 0x81
     je .lang
+    cmp al, 0x27
+    jb .minimize
+    cmp al, 0x2B
+    ja .done
+    call program_title_close
+    jmp .done
+.minimize:
     cmp al, 1
     jb .done
     cmp al, 11
