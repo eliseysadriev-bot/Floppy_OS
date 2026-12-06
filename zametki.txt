@@ -2998,3 +2998,13 @@ inside the original target; release outside cancels. Keyboard navigation is
 unchanged when no window drag is active.
 QEMU checks: both Boil names, Open drag/resize, unchanged list metadata,
 folder press/release/cancel, Up, file selection and Save drag cancellation.
+
+2026-12-06: Boil UI consistency.
+Use the shared registered-button press/release/cancel feedback for File,
+Record/Exit, Start/Stop and OK, matching other native applications.
+Hit rectangles match the drawn controls, including their outer edge pixels.
+File menu rows now have the standard bottom padding. State changes use the
+retained scene redraw so old Record/OK button regions do not stay active.
+The Russian victory label fits the existing microwave display.
+QEMU checks: press feedback, no early Start/Stop/Exit action, cancellation
+outside controls, Help, keyboard controls, Russian labels and exact hit edges.

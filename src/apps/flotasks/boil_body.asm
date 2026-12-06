@@ -38,7 +38,7 @@ boil_key:
     cmp byte [bo_view], 0
     je .nv
     mov byte [bo_view], 0
-    call boil_draw
+    call redraw
     jmp .r
 .nv:cmp al, 5                       ; Ctrl+E - выйти
     je .ex
@@ -47,7 +47,7 @@ boil_key:
     cmp byte [bo_menu], 0
     je .ex
     mov byte [bo_menu], 0
-    call boil_draw
+    call redraw
     jmp .r
 .ex:call boil_close
     jmp .r
@@ -71,19 +71,19 @@ boil_hit:
     je .nv
     cmp esi, 340
     jb .z
-    cmp esi, 460
+    cmp esi, 459
     ja .z
     cmp edi, 288
     jb .z
-    cmp edi, 324
+    cmp edi, 323
     ja .z
     mov al, 155
     ret
 .nv:    cmp byte [bo_menu], 0
     je .nm
-    cmp esi, 4
+    cmp esi, 6
     jb .nm
-    cmp esi, 268
+    cmp esi, 265
     ja .nm
     mov eax, edi
     sub eax, 82
@@ -97,25 +97,25 @@ boil_hit:
     ret
 .nm:cmp esi, 4
     jb .b
-    cmp esi, 84
+    cmp esi, 83
     ja .b
-    cmp edi, 40
+    cmp edi, 42
     jb .b
-    cmp edi, 76
+    cmp edi, 75
     ja .b
     mov al, 150
     ret
 .b: cmp esi, 430
     jb .z
-    cmp esi, 536
+    cmp esi, 535
     ja .z
     cmp edi, 280
     jb .z
-    cmp edi, 324
+    cmp edi, 323
     jbe .s1
     cmp edi, 344
     jb .z
-    cmp edi, 388
+    cmp edi, 387
     ja .z
     mov al, 152
     ret
@@ -131,12 +131,12 @@ boil_press:
     cmp al, 155
     jne .r
     mov byte [bo_pb], 3
-    call boil_draw
+    call redraw
     jmp .r
 .nv:cmp al, 150
     jne .a
     xor byte [bo_menu], 1
-    call boil_draw
+    call redraw
     jmp .r
 .a: cmp byte [bo_menu], 0
     je .b
@@ -145,11 +145,11 @@ boil_press:
     je .rec
     cmp al, 154
     je .ex
-    call boil_draw
+    call redraw
     jmp .r
 .rec:
     mov byte [bo_view], 1
-    call boil_draw
+    call redraw
     jmp .r
 .ex:call boil_close
     jmp .r
@@ -177,7 +177,7 @@ boil_release:
     cmp byte [t_id], 155
     jne .d
     mov byte [bo_view], 0               ; Ok нажали и отпустили на нём
-.d: call boil_draw
+.d: call redraw
 .r: popad
     ret
 
@@ -190,7 +190,7 @@ bo_start:
     mov [bo_t0], eax
     mov [bo_e0], edx
     mov byte [bo_state], 1
-.dr:call boil_draw
+.dr:call redraw
     popad
     ret
 
@@ -233,7 +233,7 @@ bo_stop:
 .done:
     mov byte [bo_state], 2
     call bo_newtarget                   ; следующее число видно сразу
-.dr:call boil_draw
+.dr:call redraw
     popad
     ret
 
@@ -435,6 +435,16 @@ bo_btn:
     mov [r_w], eax
     mov eax, [bb_h]
     mov [r_h], eax
+    push edi
+    xor edi, edi
+    cmp byte [bo_view], 0
+    je .register
+    cmp dword [bb_s], s_ok
+    jne .registered
+.register:
+    call ui_button_rect
+.registered:
+    pop edi
     mov dword [r_c], C_BLACK
     call fill_rect
     add dword [r_x], 2
@@ -483,6 +493,15 @@ boil_draw:
     xor eax, eax
     mov [cw_x], eax
     mov [cw_y], eax
+    cmp byte [bo_view], 0
+    jne .skip_file_registration
+    mov dword [r_x], 4
+    mov dword [r_y], 42
+    mov dword [r_w], 80
+    mov dword [r_h], 34
+    xor edi, edi
+    call ui_button_rect
+.skip_file_registration:
     RECT 0, 0, 800, 600, BO_BG
     RECT 0, 0, 800, 78, C_WHITE         ; заголовок белый
     RECT 0, 38, 800, 2, C_BLACK
@@ -595,9 +614,17 @@ boil_draw:
     call bo_cxt
     cmp byte [bo_menu], 0
     je .nm
-    RECT 8, 82, 264, 76, C_BLACK        ; меню File: Record, Exit
-    RECT 4, 78, 264, 76, C_BLACK
-    RECT 6, 80, 260, 72, C_WHITE
+    mov dword [r_x], 6
+    mov dword [r_y], 82
+    mov dword [r_w], 260
+    mov dword [r_h], 36
+    xor edi, edi
+    call ui_button_rect
+    add dword [r_y], 36
+    call ui_button_rect
+    RECT 8, 82, 264, 80, C_BLACK        ; меню File: Record, Exit
+    RECT 4, 78, 264, 80, C_BLACK
+    RECT 6, 80, 260, 76, C_WHITE
     mov dword [r_c], C_BLACK
     mov dword [t_x], 12
     mov dword [t_y], 82
