@@ -3041,3 +3041,12 @@ and refreshes EN/RU from the event loop rather than drawing from the IRQ.
 QEMU checks cover grid arrows/boundaries/insertion/scrolling, opened-file
 arrows, real Cyrillic/Latin input with left and right Ctrl, modifier overlap
 and repeated Tab scan codes without repeated language toggles.
+
+2026-12-06: Flippy artwork and lesson answers 19-24.
+The leading A answers pose question 19; subsequent answer numbers are shifted
+by one. Main pose: four paws. White fur, blue details and black outline.
+Compare a tail fully inside 48x48 against a body of 48x48 with tail outside.
+Include all six mouse exercises: hover, click, double click, right-click menu,
+drag and wheel/scrollbar. Keyboard: input/edit keys, Ctrl+Tab, selection and
+copy/paste; arrow-key lessons were not selected for the initial tutorial.
+Explanations precede their tasks. Final artwork/layout still needs review.

@@ -1,5 +1,5 @@
 Flippy learning mode: agreed requirements
-Date: 2026-12-05
+Date: 2026-12-05; updated 2026-12-06
 Status: requirements agreed; native implementation has not started.
 The earlier browser prototypes are not the approved final design.
 
@@ -11,6 +11,11 @@ character. It should look closer to a real small mouse, not a clothed human.
 Place Flippy near the interface element being explained.
 Draw Flippy in side view. The tentative sprite size is 48x48 pixels;
 review its size in the mockup before native implementation.
+The main pose stands on four paws. Fur is white with blue details and a black
+outline, using the existing OS blue. Compare two tail treatments in the
+artwork mockup: A, the whole mouse including tail fits inside 48x48; B, the
+body fits inside 48x48 while the tail extends beyond that box. The author
+chose to compare both before deciding the final tail bounds.
 
 Interface
 Use the established Floppy OS black, white, gray and blue interface palette.
@@ -25,6 +30,14 @@ Version 2.0 scope
 Flippy has a few discrete poses, such as pointing, waiting and reacting to
 success. Do not add walking/leading animation in version 2.0.
 Teach mouse use, basic keyboard use and orientation on the desktop.
+Include mouse exercises for hovering over a target, a single left click, a
+double click, right click and menu selection, dragging an object, and list
+scrolling with both the wheel and scrollbar. Keyboard lessons cover text
+input with Space/Backspace/Enter, Ctrl+Tab layout switching, selection and
+copy/paste. Arrow-key keyboard navigation was not selected for this first
+lesson set; the native editor itself still supports arrow navigation.
+Use a short explanation followed by the concrete task, rather than only
+a bare instruction or a separate optional explanation panel.
 Begin with exercises in a separate training environment, then transition to
 the actual OS desktop. The lesson does not block unrelated OS controls.
 Next is always available, including before the requested action is completed;
