@@ -16,6 +16,13 @@ ck_open:
     jnc .package_installed
     ret
 .package_installed:
+    push eax
+    mov al, 4
+    call app_resume
+    pop eax
+    jnc .not_resumed
+    ret
+.not_resumed:
     mov byte [ck_menu], 0
     mov dl, 3
     call fz_top

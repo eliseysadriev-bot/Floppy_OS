@@ -137,3 +137,6 @@ KAPI com_cursor_ready
 
 ; COM modal drag reuses the native XOR window outline. EAX=x, EBX=y.
 KAPI com_dialog_outline
+
+; AL=installed app ID. CF=1 if an existing session was restored.
+KAPI app_resume

@@ -12,7 +12,12 @@ cal_open:
     ret
 .package_installed:
     cmp byte [d2_cal], 0
-    jne .r
+    je .new
+    mov byte [cal_min], 0
+    mov dl, 8
+    call fz_open_window
+    jmp .r
+.new:
     mov byte [d2_cal], 1
     mov dl, 8
     call fz_open_window

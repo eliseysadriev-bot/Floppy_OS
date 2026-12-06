@@ -79,6 +79,13 @@ itge_open:
     jnc .package_installed
     ret
 .package_installed:
+    push eax
+    mov al, 5
+    call app_resume
+    pop eax
+    jnc .not_resumed
+    ret
+.not_resumed:
     cmp byte [d2_itge], 0
     jne .r
     mov al, 5

@@ -457,3 +457,39 @@ app_remove_boil:
     jmp file_delete
 .missing:
     ret
+
+; Restore minimized or covered sessions before a launcher initializes a new one.
+; AL=installation app ID, CF=1 restored, CF=0 no existing session.
+; Explicit named-file loaders do not call this entry.
+app_resume:
+    pushad
+    movzx ebx, al
+    cmp ebx, 10
+    jae .new
+    movzx edx, byte [app_resume_min + ebx]
+    cmp edx, 255
+    je .new
+    bt dword [mn_mask], edx
+    jnc .covered
+    call mn_restore
+    jmp .restored
+.covered:
+    mov al, [app_resume_z + ebx]
+    test al, al
+    jz .new
+    call z_has
+    jnc .new
+    call z_hide_others
+    mov esi, [mn_fl + edx * 4]
+    mov byte [esi], 1
+.restored:
+    call redraw
+    popad
+    stc
+    ret
+.new:
+    popad
+    clc
+    ret
+app_resume_min db 6, 7, 255, 8, 3, 9, 255, 4, 255, 10
+app_resume_z   db 2, 1, 0,   3, 0, 5, 0,   0, 0,   4

@@ -20,6 +20,13 @@ tr_open:
     jnc .package_installed
     ret
 .package_installed:
+    push eax
+    mov al, 7
+    call app_resume
+    pop eax
+    jnc .not_resumed
+    ret
+.not_resumed:
     mov byte [tr_menu], 0
     mov dl, 4
     call fz_top

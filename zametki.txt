@@ -3008,3 +3008,14 @@ retained scene redraw so old Record/OK button regions do not stay active.
 The Russian victory label fits the existing microwave display.
 QEMU checks: press feedback, no early Start/Stop/Exit action, cancellation
 outside controls, Help, keyboard controls, Russian labels and exact hit edges.
+
+2026-12-06: Preserve running sessions when reopening minimized applications.
+Native launch entries restore minimized or covered sessions before any fresh
+initialization. The append-only app_resume service preserves caller registers
+and reports whether an existing session was restored. Explicit named-file
+loads keep their document-opening behavior. A closed application still starts
+a new session. FloCalendar also reveals its minimized existing month view.
+QEMU checks: real minus clicks followed by Main launches preserve unsaved
+FloText content/dirty state, FloPaint canvas/undo/dirty state, FloItge content,
+FloFile directory, FloTerm command/history and Boil state. Covered FloText
+restoration and fresh initialization after explicit close were also checked.
