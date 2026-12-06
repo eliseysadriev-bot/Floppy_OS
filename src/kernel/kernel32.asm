@@ -152,6 +152,7 @@ desktop_loop:
     hlt
 .awake:
     call keys
+    call kbd_layout_refresh
     call tv_resume
     cmp byte [fs3_alert_active], 0
     jne .main                        ; ignore mouse/background drawing in alert
@@ -1045,6 +1046,13 @@ kbd_irq:
     cmp byte [ext], 0
     je .ne1
     mov byte [ext], 0
+    mov bl, al
+    and bl, 0x7F
+    cmp bl, 0x1D                      ; right Ctrl uses the same modifier contract
+    jne .extended_navigation
+    mov ah, 1
+    jmp .ct_shared
+.extended_navigation:
     cmp al, 0x48
     jne .u1
     mov al, 0x90
@@ -1121,14 +1129,15 @@ kbd_irq:
     je .ct
     cmp bl, 0x38
     je .at
-    test al, 0x80                       ; отпускание клавиши - буква не нужна
+    mov bl, al
+    and bl, 0x7F
+    cmp bl, 0x0F
+    jne .not_layout_tab
+    call kbd_layout_tab
+    jc .e
+.not_layout_tab:
+    test al, 0x80
     jnz .e
-    cmp al, 0x0F                        ; Ctrl+Tab переключает раскладку
-    jne .nt
-    cmp byte [ctrl], 0
-    je .nt
-    xor byte [kb_ru], 1
-    jmp .e
 .nt:cmp al, 0x39
     ja .e
     movzx ebx, al
@@ -1178,13 +1187,11 @@ kbd_irq:
     jmp .e
 .sh0:mov byte [shift], 0
     jmp .e
-.ct:test al, 0x80
-    jnz .ct0
-    cmp byte [ctrl], 0
-    jne .e
-    mov byte [ctrl], 1
-    jmp .e
-.ct0:mov byte [ctrl], 0
+.ct:xor ah, ah
+.ct_shared:
+    call kbd_ctrl_update
+    test al, 0x80
+    jz .e
     jmp .trash_flush_e
 .at:test al, 0x80
     setz byte [alt]
@@ -5867,5 +5874,6 @@ fat12_geometry:
     ret
 %include "src/boot/bootmenu.asm"
 %include "src/desktop/program_title.asm"
+%include "src/kernel/keyboard_layout.asm"
 times 256 * 512 - ($ - $$) db 0
 

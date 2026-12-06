@@ -3031,3 +3031,13 @@ The shared title helper occupies existing kernel padding after the fixed
 boot-menu entry; image layout and user data remain unchanged.
 QEMU checks: title geometry/feedback/cancel, minimize and restore, editor
 questions and cancellation, File/Boil close, DOS close/cancel and pause/restore.
+
+2026-12-06: FloText arrow keys and Ctrl+Tab keyboard layout.
+The new-document legacy grid now handles all four arrows, clamps positions
+to actual rows, collapses selections and reveals the caret after scrolling.
+The existing streamed-document navigation remains separate and unchanged.
+The keyboard driver now tracks both Ctrl keys, switches once per Tab press
+and refreshes EN/RU from the event loop rather than drawing from the IRQ.
+QEMU checks cover grid arrows/boundaries/insertion/scrolling, opened-file
+arrows, real Cyrillic/Latin input with left and right Ctrl, modifier overlap
+and repeated Tab scan codes without repeated language toggles.

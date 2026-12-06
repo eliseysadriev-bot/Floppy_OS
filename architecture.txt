@@ -1,7 +1,7 @@
 Floppy OS architecture and maintenance map
 
 Updated: 2026-12-06
-Code baseline: 58a9689 (before this documentation-only change).
+Code baseline: 502ce7d plus the keyboard fixes mapped in this document.
 This describes the current implementation, not every planned 2.0 feature.
 All paths below are relative to the repository root unless stated otherwise.
 
@@ -261,6 +261,8 @@ Boil's current launcher is boil.sys; FloBoil.sys remains a legacy alias.
 kernel32.asm owns IRQ/input collection, keys, hit testing, mouse_event,
 redraw/redraw_scene, shared buttons, clipping, primitive drawing and drag.
 Ordinary app work runs in the event loop; interrupts collect events/ticks.
+keyboard_layout.asm tracks left/right Ctrl separately, debounces Ctrl+Tab
+and defers EN/RU indicator refresh to the event loop. Do not draw in the IRQ.
 Native apps are direct callbacks, not independently scheduled processes.
 
 Desktop Main launching: click and related Main routines in kernel32.asm.
@@ -323,7 +325,8 @@ assets/cursors PNGs; there is no automatic PNG asset pipeline in build.bat.
 11. Applications: where to edit
 
 FloText: src/apps/flotext/textsys.asm + text_body.asm + text_stream.asm.
-Small/grid documents and snapshots are in text_body; streamed large-file
+Small/grid documents, tx_legacy_nav arrows and snapshots are in text_body;
+streamed large-file
 editing, line index, selection and staging are in text_stream. Do not infer
 current large-file support from an older comment saying all FloText is 256 KiB.
 
@@ -380,7 +383,7 @@ memory ownership must be reflected in snapshot size/ranges and RAM checks.
 
 Current fingerprint limitation: hibernate_init hashes the kernel only up to
 its pre-boot-menu 0x1F400 boundary, then the native modules. Code such as the
-new title helper after that boundary is outside this kernel CRC range. Review
+title/keyboard helpers after that boundary are outside this kernel CRC range. Review
 resume compatibility explicitly when changing code in that tail; do not
 assume the current fingerprint covers every executable byte.
 

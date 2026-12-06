@@ -621,6 +621,14 @@ text_key:
     call txl_key
     jmp .r
 .legacy:
+    cmp al, 0x90
+    je .nav
+    cmp al, 0x91
+    je .nav
+    cmp al, 0x93
+    je .nav
+    cmp al, 0x94
+    je .nav
     cmp al, 3
     je .copy
     cmp al, 0x18
@@ -794,6 +802,9 @@ text_key:
     call tx_bar
 .r: popad
     ret
+.nav:
+    call tx_legacy_nav
+    jmp .r
 .copy:
     call tx_sel_copy
     jmp .r
@@ -1239,3 +1250,75 @@ s_k_o   db "Ctrl + O", 0
 s_k_n   db "Ctrl + N", 0
 s_k_e   db "Ctrl + E", 0
 s_k_p   db "Ctrl + P", 0
+
+; Legacy-grid arrows use the same bounds as mouse placement, without editing.
+tx_legacy_nav:
+    pushad
+    movzx ebp, al
+    mov eax, [sel_lo]
+    cmp eax, [sel_hi]
+    je .position
+    cmp ebp, 0x93
+    je .clamp
+    cmp ebp, 0x94
+    jne .position
+    mov eax, [sel_hi]
+    jmp .clamp
+.position:
+    movzx eax, byte [t2_row]
+    movzx ecx, byte [t2_col]
+    cmp ebp, 0x90
+    je .up
+    cmp ebp, 0x91
+    je .down
+    cmp ebp, 0x93
+    je .left
+    mov bl, al
+    push ecx
+    call tx_rowlen
+    mov edx, ecx
+    pop ecx
+    cmp ecx, edx
+    jae .next_row
+    cmp ecx, 48
+    jae .next_row
+    inc ecx
+    jmp .cell
+.next_row:
+    cmp eax, TX_ROWS-1
+    jae .cell
+    inc eax
+    xor ecx, ecx
+    jmp .cell
+.left:
+    test ecx, ecx
+    jz .previous_row
+    dec ecx
+    jmp .cell
+.previous_row:
+    test eax, eax
+    jz .cell
+    dec eax
+    mov ecx, 48
+    jmp .cell
+.up:
+    test eax, eax
+    jz .cell
+    dec eax
+    jmp .cell
+.down:
+    cmp eax, TX_ROWS-1
+    jae .cell
+    inc eax
+.cell:
+    imul eax, 49
+    add eax, ecx
+.clamp:
+    call tx_clamp
+    call tx_setcaret
+    mov dword [t2_anc], -1
+    call tx_sel_calc
+    call tx_ensure
+    call text_draw
+    popad
+    ret
