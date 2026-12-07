@@ -40,7 +40,7 @@ fx_list:
 .done:
     mov [fl_cnt], bl
     movzx eax, bl
-    sub eax, 14
+    sub eax, [native_file_rows]
     jns .max
     xor eax, eax
 .max:cmp [fl_scr], al
@@ -125,7 +125,8 @@ fx_normal_draw:
     mov ebx, [fx_trash_y]
     mov [r_x], eax
     mov [r_y], ebx
-    mov dword [r_w], 370
+    mov eax, [pc_card_w]
+    mov [r_w], eax
     mov dword [r_h], 112
     mov dword [r_c], 0
     call fill_rect
@@ -677,7 +678,7 @@ fx_hit:
     cmp byte [fx_trash_card], 0
     je .zero
     sub esi, [fx_trash_x]
-    cmp esi, 370
+    cmp esi, [pc_card_w]
     jae .zero
     sub edi, [fx_trash_y]
     cmp edi, 112
@@ -1324,7 +1325,7 @@ fx_erase_selection:
     mov [fx_anchor], al
 .ret:ret
 
-fx_menu db 0
+; fx_menu in fixed header
 fx_focus db 0
 ; fx_drag uses the fixed append-only module header byte.
 fx_car db 0
@@ -1335,7 +1336,7 @@ fx_bid db 0
 fx_glyph db 0,0
 fx_row_y dd 0
 fx_menu_w dd 396
-fx_menu_h dd 0
+; fx_menu_h in fixed header
 fx_menu_n dd 0
 fx_menu_pressed dd 0
 fx_menu_ids times 8 db 0
@@ -1459,7 +1460,9 @@ fx_trash_layout:
     mov byte [fx_trash_card], 1
     mov eax, ecx
     and eax, 1
-    imul eax, 382
+    mov edx, [pc_card_w]
+    add edx, 12
+    imul eax, edx
     add eax, 24
     mov [fx_trash_x], eax
     shr ecx, 1

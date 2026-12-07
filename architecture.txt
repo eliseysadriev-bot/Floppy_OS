@@ -604,3 +604,43 @@ and an idle-pointer scratch sentinel. _window_memory_case.py checks empty
 focus traversal, invalid persisted geometry and the low-memory fallback.
 The shared test helper clears only window preferences between independent
 cases; the dedicated cold-reboot case explicitly retains them.
+
+
+21. Compact app clients and captured feedback (2026-12-08)
+
+window_layout.asm owns compact control rectangles for Paint/Itge and common
+File/Help/Back headers. Each record maps a native source rectangle to its
+window destination; rendering and hit conversion use the same record. Native
+glyphs are copied 1:1, with less padding, and tools stay fixed while documents
+scroll. The FloFile Back anchor is derived from aw_rect, including during
+physical composition after the virtual context has been restored. Blank mapped
+header gaps are rejected before dispatch, so they cannot activate File.
+
+window_interaction.asm owns fixed popup composition, compact pressed rectangles,
+window wheel routing and Main card feedback. Kernel mouse handling processes the
+wheel before window chrome capture. Already-focused apps do not raise/redraw
+on every button-down. Held app X controls and FloClock X repaint only their
+caption controls; Main cards use the existing native inverted button renderer.
+Release outside cancels. Resize still changes only an XOR outline until release.
+
+Append-only module headers publish Paint dimensions/menu at PV+24..32; Itge
+scroll, visible state and menu anchors at IV+32..52; Text caret at TV+20..21;
+File view/menu flags at FV+49..52. KVAR appends native_doc_h, native_doc_dx,
+native_doc_rows and native_file_rows. Existing entry points remain fixed.
+Itge appends it_setscroll to its API table. All modules must be rebuilt together.
+
+aw_measure uses actual Paint image dimensions, Itge page height, Text rows and
+File list rows. Windowed Text/File native list pages bind to document offsets;
+the outer native scrollbar is the single list scrollbar. Visible row counts
+follow the client height. On content shrink, aw_commit clamps and rebuilds the
+new page immediately. Small Paint drawings have no false viewport bars. Itge
+page scrolling uses its native renderer instead of panning a cached screen.
+Paint and Itge normal heights are bounded to 460 and 400 respectively so their
+compact tools fit; other app frames retain the 320 minimum. Persisted geometry
+is bounded on load as well. File disk/trash cards share a dynamic width.
+
+The QEMU suite builds all nine binaries on disposable disks and includes real
+PS/2 clicks, 35 ms X clicks, held/cancelled feedback, wheel and thumb capture,
+compact tools/palettes, file menus, document clamping and resize scratch guards.
+It also retains wallpaper, focus/persistence and actual hibernation coverage.
+Tests use host Python only; guest implementation remains NASM.

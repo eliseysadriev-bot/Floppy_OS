@@ -961,7 +961,8 @@ tx_ensure:
     jae .a
     mov [t2_top], al
     jmp .d
-.a: sub eax, 15
+.a: sub eax, [native_doc_rows]
+    inc eax
     jb .ok
     cmp eax, ebx
     jbe .ok

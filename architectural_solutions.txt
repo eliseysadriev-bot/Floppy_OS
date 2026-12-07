@@ -408,3 +408,12 @@ sector. A logical Help hit carries cursor meaning across coordinate conversion.
 Idle motion must not allocate a drawing context. FloCalc reuses its arithmetic
 and native button renderer while fullscreen geometry changes drawing and hits
 together; the enlarged table is generated in guest RAM, not by a host script.
+
+
+2026-12-08: Compact controls without shrinking the native font.
+Keep drawing and hit rectangles together. Fixed tools and popups must not move
+with a document scrollbar. Measure document contents rather than treating
+white screen margins or a native inner scrollbar as extra document width.
+Use native inversion for held controls, with cancellation outside the button.
+Avoid a whole app redraw before capturing a title X or resize grip; retain
+outline-only resizing. Validate physical clicks as well as direct API calls.

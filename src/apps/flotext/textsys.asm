@@ -32,13 +32,14 @@ times 0x100 - ($ - $$) db 0
     dd 0                                ; t2_sbo
     dd 0, 0                             ; txl_top, t2_fs3parent
     dd 0                                ; tx_note_len
+    db 0, 0 ; t2_row, t2_col
 times 0x200 - ($ - $$) db 0
 
 TX_ROWS equ 100                         ; всего строк (видно 16, остальное прокручивается)
 TX_N    equ 49 * TX_ROWS
 
-t2_row           db 0
-t2_col           db 0
+; t2_row in fixed header
+; t2_col in fixed header
 t2_anc           dd -1
 sel_lo           dd 0
 sel_hi           dd 0

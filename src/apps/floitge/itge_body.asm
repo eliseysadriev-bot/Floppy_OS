@@ -500,7 +500,7 @@ it_setscroll:
     mov ebx, [it_np]
     imul ebx, PGH + PGGAP
     add ebx, PGGAP
-    sub ebx, VH
+    sub ebx, [native_doc_h]
     jge .m
     xor ebx, ebx
 .m: cmp eax, ebx
@@ -1794,7 +1794,8 @@ it_docheight:
     mov eax, [it_np]
     imul eax, PGH + PGGAP
     add eax, PGGAP
-.r: ret
+.r: mov [it_native_height], eax
+    ret
 
 ; Меню File, панель цветов и правое меню поверх
 it_overlays:
@@ -2764,7 +2765,7 @@ itge_wheel:
     pushad
     mov ebx, eax
     call it_docheight
-    sub eax, VH
+    sub eax, [native_doc_h]
     jle .done
     mov edx, eax
     mov eax, [it_scroll]
@@ -3118,12 +3119,20 @@ itge_rclick:
 .pos:
     call it_rmcount
     imul eax, RMH
+    mov ebx, [native_doc_h]
+    add ebx, 96
+    cmp ebx, 596
+    jbe .bottom_ready
     mov ebx, 596
+.bottom_ready:
     sub ebx, eax
     mov ecx, [m_x]
-    cmp ecx, 800 - RMW - 6
+    sub ecx, [native_doc_dx]
+    mov edx, [native_client_w]
+    sub edx, RMW+6
+    cmp ecx, edx
     jbe .x
-    mov ecx, 800 - RMW - 6
+    mov ecx, edx
 .x: mov [it_rmx], ecx
     mov ecx, [m_y]
     cmp ecx, ebx
@@ -4896,11 +4905,11 @@ it_fm     dd s_f0, s_f1, s_f2, s_f3, s_f5, s_f6
 it_ks     dd s_k_o, s_k_n, s_k_s, s_k_ss, s_k_p, s_k_e
 it_rm1    dd s_copy, s_del, s_it_fp
 it_rm2    dd s_bold, s_ital, s_undl, s_big, s_small, s_cut, s_copy, s_paste, s_del
-it_have   db 0
+; it_have in fixed header
 it_focus  db 0
-it_menu   db 0
-it_cp     db 0
-it_rm     db 0
+; it_menu in fixed header
+; it_cp in fixed header
+; it_rm in fixed header
 it_lastop db 0
 it_cbk    db 0
 it_tobuf  db 0
@@ -4912,7 +4921,7 @@ it_bmps:
     dw 0x0000, 0x000C, 0x001E, 0x003C, 0x0078, 0x00F0, 0x01E0, 0x03C0, 0x0780, 0x0F00, 0x1E00, 0x3C00, 0x7800, 0x6000, 0x4000, 0x0000
 it_ri1    db 6, 8, 9
 it_ri2    db 0, 1, 2, 3, 4, 5, 6, 7, 8
-it_rmn    dd 0
+; it_rmn in fixed header
 mi_y      dd 0
 it_ck     db 133
 it_cu     dd 0
@@ -4938,8 +4947,8 @@ it_col    db 0
 it_sz     db 1
 it_tp     db 0
 it_tmpc   dd 0
-it_rmx    dd 0
-it_rmy    dd 0
+; it_rmx in fixed header
+; it_rmy in fixed header
 it_n      dd 1
 it_p      dd 0
 it_a      dd 0
@@ -4956,7 +4965,7 @@ it_sel    dd -1
 it_nl     dd 0
 it_np     dd 1
 it_ovf    dd 0
-it_scroll dd 0
+; it_scroll in fixed header
 it_dy     dd VY0
 it_px0    dd PGX
 it_exh    dd PGH

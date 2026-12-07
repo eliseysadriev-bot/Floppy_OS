@@ -70,6 +70,9 @@ times 0x100 - ($ - $$) db 0
     dd 0, 0, 12, 0, 0, 130, 384, 32 ; tools count, scroll, visible, mode, pixel scroll, y, height, step
     dd 0 ; fx_modal
     db 0 ; fx_drag
+    db 0 ; fl_view
+    db 0, 0 ; modern and legacy File menus
+    dd 0 ; File menu height
 times 0x200 - ($ - $$) db 0
 
 s_cancel         db "Cancel", 0

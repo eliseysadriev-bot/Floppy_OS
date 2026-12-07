@@ -32,6 +32,8 @@ times 0x100 - ($ - $$) db 0
     db 0, 0, 0, 3                       ; d2_paint, pa_drag, pa_tool, pa_size
     db 0xFF, 0, 0, 0                    ; pa_dsk, pa_par
     times 16 db 0                       ; pa_nm
+    dd 680, 500 ; actual PCF dimensions
+    db 0 ; pa_menu
 times 0x200 - ($ - $$) db 0
 
 s_file           db "File", 0

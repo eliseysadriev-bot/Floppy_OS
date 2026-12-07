@@ -1935,6 +1935,13 @@ main_show:
     jz .nx
     push ebx
     xor edi, edi
+    mov al, [main_ids+ebx]
+    cmp al, [ap_id]
+    jne .card_ready
+    cmp al, [t_id]
+    jne .card_ready
+    inc edi
+.card_ready:
     call mitem
     pop ebx
 .nx:inc ebx
@@ -3481,11 +3488,11 @@ mouse_event:
     pushad
     call hit
     mov [t_id], al
-    call aw_mouse_event
-    jc .r
     push eax
     call mouse_scroll
     pop eax
+    jc .r
+    call aw_mouse_event
     jc .r
     cmp byte [pw_open], 0
     jne .power_modal_cursor
@@ -3503,6 +3510,8 @@ mouse_event:
 .power_modal_cursor:
     mov byte [mn_ov], 0
 .after_mn_find:
+    call main_press_feedback
+    call aw_title_feedback
     cmp byte [pan_resize], 0
     jne .pan_resize_cursor
     cmp byte [mn_ov], 0
@@ -3905,6 +3914,8 @@ mouse_event:
     ; IDs overlap with ordinary controls in other apps (e.g. Terminal 217,
     ; FloFile OK 192 and FloItge palette 172), so NEVER intercept by ID alone.
     mov al, [t_id]
+    cmp al, 236
+    je .native_clock_check
     cmp al, 204
     je .native_sv_check
     cmp al, 205
@@ -3946,6 +3957,12 @@ mouse_event:
     mov byte [ab_ok_down], 1
     call redraw
     jmp .r
+.native_clock_check:
+    cmp byte [fz_hown], 3
+    jne .other_down
+    cmp byte [d2_ck], 0
+    jne .native_down
+    jmp .other_down
 .native_sv_check:
     cmp byte [sv_who], 0
     jne .native_down
@@ -4008,6 +4025,13 @@ mouse_event:
     jz .native_redraw
     call fz_top
 .native_redraw:
+    cmp byte [title_down], 236
+    jne .native_full_redraw
+    call frame_begin
+    call ck_title_draw
+    call frame_end
+    jmp .r
+.native_full_redraw:
     call redraw
     jmp .r
 .other_down:
@@ -4022,6 +4046,8 @@ mouse_event:
 .pan_regular_press:
     mov al, [mn_ov]
     mov [mn_pr], al
+    call aw_title_feedback
+    jc .r
     call redraw
     jmp .r
 .nmp:
@@ -4824,6 +4850,8 @@ mouse_event:
     mov byte [title_down], 0
     cmp al, [t_id]
     jne .native_cancel
+    cmp al, 236
+    je .native_clock_close
     cmp al, 204
     je .native_sv_min
     cmp al, 205
@@ -4859,6 +4887,9 @@ mouse_event:
     cmp al, 159
     je .native_cal
     jmp .native_cancel
+.native_clock_close:
+    call ck_exit
+    jmp .r
 .native_sv_min:
     mov byte [sv_min], 1
     jmp .native_cancel
@@ -5093,6 +5124,7 @@ click:
 ; Нарисовать кнопку al: edi = 1 нажата, 0 обычная
 anim:
     pushad
+    call frame_begin
     cmp al, 73
     je .r
     cmp al, 71
@@ -5144,7 +5176,8 @@ anim:
     mov ebx, [my0]
     add ebx, 8
     call lbtn
-.r: popad
+.r: call frame_end
+    popad
     ret
 
 ; курсор мыши (обычно 17 строк; изменение высоты панели: 19 строк исходного PNG)
@@ -5604,6 +5637,7 @@ mi_y    dd 0
 mi_k    dd 0
 mi_l    dd 0
 mi_inv  dd 0
+main_ids db 2,13,14,19,22,23,24
 bg_x    dd 0
 sp_x    dd 0
 sp_y    dd 0
@@ -6010,9 +6044,11 @@ fat12_geometry:
     mov ebx, [cur_base]
     mov ecx, [cur_size]
     ret
+%include "src/desktop/window_interaction.asm"
 %include "src/boot/bootmenu.asm"
 %include "src/desktop/program_title.asm"
 %include "src/kernel/keyboard_layout.asm"
 %include "src/desktop/dialog_keys.asm"
+%include "src/desktop/window_layout.asm"
 times 256 * 512 - ($ - $$) db 0
 

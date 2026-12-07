@@ -10,3 +10,6 @@ txl_top   equ TV + 8
 t2_fs3parent equ TV + 12
 tx_note_len equ TV + 16
 TX_NOTE_DATA equ 0x1AD000            ; saved RAM note, above the terminal buffers
+
+t2_row equ TV+20
+t2_col equ TV+21

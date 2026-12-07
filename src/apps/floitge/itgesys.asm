@@ -40,6 +40,9 @@ times 0x100 - ($ - $$) db 0
     db 0xFF                             ; it_dsk
 times 0x110 - ($ - $$) db 0             ; it_nm
 times 16 db 0
+    dd 0, 0 ; it_scroll, document height
+    db 0, 0, 0, 0 ; it_have, menu, palette, context
+    dd 0, 0, 0 ; context x,y,rows
 times 0x200 - ($ - $$) db 0
 
 %include "src/apps/floitge/itge_body.asm"

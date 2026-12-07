@@ -3115,3 +3115,13 @@ button remains anchored to the visible right edge of a normal FloFile window.
 - Skip retained-surface work on idle FloFile mouse movement.
 - Add FloCalc minimize without losing its calculation; enlarge its fullscreen keys.
 - Keep modal questions/file dialogs above the ordinary stack.
+
+
+2026-12-08: Window interaction corrections.
+- Fast X capture in FloFile, FloPaint, FloItge and FloText; held/cancel feedback.
+- Native pressed feedback for Main program cards and FloClock title X.
+- Compact Paint/Itge tools, palettes and common app headers; unchanged font.
+- Fixed editor tools while the image/page scrolls; wheel over document/bar.
+- Conditional content bars, one windowed Text/File list scrollbar, immediate
+  clamping after a document shrinks, and compact disk/trash cards.
+- Shared header draw/hit positions and rejection of empty mapped header gaps.

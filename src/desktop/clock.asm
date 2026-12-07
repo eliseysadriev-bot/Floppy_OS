@@ -452,13 +452,7 @@ ck_draw:
     mov dword [r_c], C_BLACK
     mov esi, s_ckt
     call draw_big
-    mov eax, [ck_x]
-    add eax, [ck_w]
-    sub eax, 32
-    mov ebx, [ck_y]
-    add ebx, 8
-    xor edi, edi
-    call xbtn
+    call ck_title_draw
     call ck_face
     mov al, 1
     call ck_hands
@@ -685,3 +679,20 @@ ck_sin:
     db 0, -10, -21, -31, -41, -50, -59, -67, -74, -81
     db -87, -91, -95, -98, -99, -100, -99, -98, -95, -91
     db -87, -81, -74, -67, -59, -50, -41, -31, -21, -10
+
+ck_title_draw:
+    pushad
+    mov eax, [ck_x]
+    add eax, [ck_w]
+    sub eax, 32
+    mov ebx, [ck_y]
+    add ebx, 8
+    xor edi, edi
+    cmp byte [title_down], 236
+    jne .draw
+    cmp byte [t_id], 236
+    jne .draw
+    inc edi
+.draw:call xbtn
+    popad
+    ret

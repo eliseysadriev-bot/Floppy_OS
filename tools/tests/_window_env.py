@@ -26,7 +26,11 @@ off=0x10200
 for l in Path('src/include/kvarlist.inc').read_text(encoding='utf-8-sig').splitlines():
     m=re.match(r'KV([DBS])\s+(\w+),\s*(\w+)',l)
     if m:sym[m[2]]=off;off+=4 if m[1]=='D' else 1 if m[1]=='B' else int(m[3],0)
-sym.update({'d2_files':0x42100,'d2_err':0x42101,'fl_cnt':0x42103})
+sym.update({'d2_files':0x42100,'d2_err':0x42101,'fl_cnt':0x42103,'fl_scr':0x42104})
+sym.update({'fl_view':0x42131,'fx_menu':0x42132,'d2_fmenu':0x42133,'fx_menu_h':0x42134,
+ 't2_row':0x34114,'t2_col':0x34115,'pa_w':0x38118,'pa_h':0x3811C,'pa_menu':0x38120,
+ 'it_scroll':0x48120,'it_have':0x48128,'it_menu':0x48129,'it_cp':0x4812A,
+ 'it_rm':0x4812B,'it_rmx':0x4812C,'it_rmy':0x48130,'it_rmn':0x48134})
 index=0
 for l in Path('src/include/kapilist.inc').read_text(encoding='utf-8-sig').splitlines():
     m=re.match(r'KAPI\s+(\w+)',l)

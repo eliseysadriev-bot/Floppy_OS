@@ -19,3 +19,5 @@ IAPI itge_wheel
 
 ; Ordinary close route, including the unsaved-work question.
 IAPI itge_exit
+
+IAPI it_setscroll ; append-only native document viewport clamp

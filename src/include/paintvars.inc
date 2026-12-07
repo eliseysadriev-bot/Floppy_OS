@@ -8,3 +8,7 @@ pa_size   equ PV + 3
 pa_dsk    equ PV + 4                    ; pa_dsk и pa_par лежат подряд
 pa_par    equ PV + 5
 pa_nm     equ PV + 8                    ; 16 байт
+
+pa_w equ PV+24
+pa_h equ PV+28
+pa_menu equ PV+32

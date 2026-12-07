@@ -2371,14 +2371,14 @@ pd_x        dd 0
 pd_y        dd 0
 pa_col      db 0
 pa_cc       db 0
-pa_menu     db 0
+; pa_menu in fixed module header
 pa_pv       db 0
 pa_text     db 0
 pa_un_n     db 0
 pa_re_n     db 0
 pa_un_top   db 0
-pa_w        dd PA_W
-pa_h        dd PA_H
+; pa_w in fixed module header
+; pa_h in fixed module header
 pa_pt       dd 0
 pa_px0      dd 0
 pa_py0      dd 0

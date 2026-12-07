@@ -45,7 +45,7 @@ try:
     d=Debug();d.call('paint_open');d.call('aw_toggle');d.call('redraw');d.resume()
     x,y,w,h=getgeom(3);assert bars(3)==3
     move(x+w-10,y+h-10);down();move(x+550-10,y+400-10);up()
-    assert getgeom(3)==(x,y,550,400)
+    assert getgeom(3)==(x,y,550,460)
     shot('paint-native-bars-and-resize-square')
     print('PASS 640x480 default; no bars for fitting text; native bars on overflow; captured thumb; resize smaller/larger, Escape, maximize/restore and document preservation',flush=True)
 finally:

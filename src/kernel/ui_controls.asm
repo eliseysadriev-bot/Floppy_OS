@@ -223,6 +223,8 @@ mouse_scroll:
     jne .done
     cmp byte [hp_on], 0
     jne .done
+    call aw_wheel
+    jc .done
     imul eax, 3
     mov ebp, eax
     cmp byte [fz_hown], 6

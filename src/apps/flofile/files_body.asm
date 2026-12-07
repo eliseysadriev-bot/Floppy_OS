@@ -358,6 +358,12 @@ files_draw:
 ; Карточка диска ebp на экране "This PC": имя, полоска занятого места. Карточки по две в ряд
 pc_card:
     pushad
+    mov eax, [native_client_w]
+    sub eax, 60
+    shr eax, 1
+    mov [pc_card_w], eax
+    sub eax, 36
+    mov [pc_inner_w], eax
     mov eax, ebp
     shr eax, 1
     imul eax, 120
@@ -365,17 +371,22 @@ pc_card:
     mov [pc_y], eax
     mov eax, ebp
     and eax, 1
-    imul eax, 382
+    mov ecx, [pc_card_w]
+    add ecx, 12
+    imul eax, ecx
     add eax, 24
     mov [pc_cx], eax
-    RECTM [pc_cx], [pc_y], 370, 112, C_BLACK
+    mov eax, [pc_card_w]
+    sub eax, 4
+    mov [pc_card_wi], eax
+    RECTM [pc_cx], [pc_y], [pc_card_w], 112, C_BLACK
     mov eax, [pc_y]
     add eax, 2
     mov [pc_y2], eax
     mov eax, [pc_cx]
     add eax, 2
     mov [pc_x], eax
-    RECTM [pc_x], [pc_y2], 366, 108, C_WHITE
+    RECTM [pc_x], [pc_y2], [pc_card_wi], 108, C_WHITE
     imul ebx, ebp, DT_ESZ
     mov al, [dtab + ebx]
     mov [s_dk + 5], al
@@ -417,21 +428,24 @@ pc_card:
     mov eax, [pc_cx]
     add eax, 16
     mov [pc_x], eax
-    RECTM [pc_x], [pc_y2], 338, 40, C_BLACK
+    mov eax, [pc_inner_w]
+    add eax, 4
+    mov [pc_outer_w], eax
+    RECTM [pc_x], [pc_y2], [pc_outer_w], 40, C_BLACK
     mov eax, [pc_y]
     add eax, 58
     mov [pc_y2], eax
     mov eax, [pc_cx]
     add eax, 18
     mov [pc_x], eax
-    RECTM [pc_x], [pc_y2], 334, 36, C_WHITE
+    RECTM [pc_x], [pc_y2], [pc_inner_w], 36, C_WHITE
     mov ecx, [pc_tot + ebp * 4]
     test ecx, ecx
     jz .r
     mov eax, ecx
     sub eax, [pc_free + ebp * 4]
     mov esi, eax                        ; занято
-    imul eax, 334
+    imul eax, [pc_inner_w]
     xor edx, edx
     div ecx
     ; Show at least one pixel for genuinely occupied data clusters.
@@ -467,7 +481,9 @@ pc_card:
     call strlen
     shl ecx, 3
     mov eax, [pc_cx]
-    add eax, 185
+    mov edx, [pc_card_w]
+    shr edx, 1
+    add eax, edx
     sub eax, ecx
     sub eax, 8
     mov [pc_x], eax
@@ -691,11 +707,12 @@ files_hit_legacy:
     sub eax, 24
     jl .z
     xor edx, edx
-    mov ecx, 382
+    mov ecx, [pc_card_w]
+    add ecx, 12
     div ecx
     cmp eax, 1
     ja .z
-    cmp edx, 370
+    cmp edx, [pc_card_w]
     jae .z
     lea eax, [eax + ebx * 2]            ; номер диска
     imul edx, eax, DT_ESZ
@@ -2297,7 +2314,7 @@ err_draw:
     ret
 
 ; данные FloFile
-fl_view     db 0
+; fl_view lives in the fixed module header
 fl_disk     db 0
 fl_insys   db 0                        ; 1 - мы внутри системной папки flopsys
 fl_st       db 0
@@ -2307,7 +2324,7 @@ fl_fs3parent dw 0                     ; current FSM3 parent ID: 0..1024
 fl_fs3stack times 5 dw 0             ; 16-bit parent navigation history
 fl_ids_hi   times 34 db 0             ; upper byte of FSM3 entry IDs
 fclip_volume times 10 db 0          ; source from dtab at the time of copying
-d2_fmenu    db 0
+; d2_fmenu in fixed header
 d2_ctx      db 0
 ctx_m       db 0
 ctx_k       db 0
@@ -2998,3 +3015,8 @@ ctx_wallpaper:
 .no:clc
     ret
 s_wallpaper db "Set wallpaper",0
+
+pc_card_w dd 370
+pc_card_wi dd 366
+pc_inner_w dd 334
+pc_outer_w dd 338

@@ -99,3 +99,10 @@ KVD native_client_w, 800
 ; FloCalc title minimize state and native fullscreen keypad layout.
 KVB calc_minimized, 0
 KVD calc_scale_api, calc_scale_grid
+
+KVD native_doc_h, 520 ; visible document height during a windowed module call
+
+KVD native_doc_dx, 0 ; document source-to-client x translation for native popups
+
+KVD native_doc_rows, 16
+KVD native_file_rows, 14

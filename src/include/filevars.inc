@@ -20,3 +20,9 @@ fx_step equ FV+40
 fx_modal equ FV+44
 
 fx_drag equ FV+48 ; shared idle-motion guard, append-only module header
+
+fl_view equ FV+49 ; same native card/list view flag used for compact Back
+
+fx_menu equ FV+50
+d2_fmenu equ FV+51
+fx_menu_h equ FV+52

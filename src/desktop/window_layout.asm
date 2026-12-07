@@ -1,0 +1,223 @@
+; Compact editor controls keep icon/text pixels at native size, trimming padding.
+aw_layout_start:
+aw_title_feedback:
+    pushad
+    cmp byte [title_down], 236
+    jne .program
+    call frame_begin
+    call ck_title_draw
+    call frame_end
+    jmp .no
+.program:
+    movzx eax, byte [mn_pr]
+    cmp al, 0x27
+    jb .no
+    cmp al, 0x2B
+    ja .no
+    sub eax, 0x21
+    mov edx, eax
+    call frame_begin
+    call program_title_draw
+    call frame_end
+    popad
+    stc
+    ret
+.no:popad
+    clc
+    ret
+
+; EBP=app ID. Return compact source/destination control records in ESI/ECX.
+aw_control_table:
+    mov esi, aw_paint_controls
+    mov ecx, (aw_itge_controls-aw_paint_controls)/16
+    cmp ebp, 3
+    je .done
+    mov esi, aw_itge_controls
+    mov ecx, (aw_controls_end-aw_itge_controls)/16
+    cmp ebp, 5
+    jne .other
+    cmp byte [it_have], 0
+    jne .done
+    mov ecx, 1
+    ret
+.other:
+    xor ecx, ecx
+.done:ret
+
+; Physical local client point EAX/EBX -> source point. CF=matched a control.
+aw_control_hit:
+    push ecx
+    push edx
+    push esi
+    call aw_control_table
+    jmp aw_table_hit
+aw_header_hit:
+    push ecx
+    push edx
+    push esi
+    call aw_header_table
+aw_table_hit:
+.next:
+    test ecx, ecx
+    jz .no
+    movzx edx, word [esi+8]
+    cmp eax, edx
+    jb .skip
+    movzx edx, word [esi+12]
+    add dx, [esi+8]
+    cmp eax, edx
+    jae .skip
+    movzx edx, word [esi+10]
+    cmp ebx, edx
+    jb .skip
+    movzx edx, word [esi+14]
+    add dx, [esi+10]
+    cmp ebx, edx
+    jae .skip
+    movzx edx, word [esi]
+    sub dx, [esi+8]
+    movsx edx, dx
+    add eax, edx
+    movzx edx, word [esi+4]
+    sub dx, [esi+12]
+    shr edx, 1
+    add eax, edx
+    movzx edx, word [esi+2]
+    sub dx, [esi+10]
+    movsx edx, dx
+    add ebx, edx
+    movzx edx, word [esi+6]
+    sub dx, [esi+14]
+    shr edx, 1
+    add ebx, edx
+    pop esi
+    pop edx
+    pop ecx
+    stc
+    ret
+.skip:add esi, 16
+    dec ecx
+    jmp .next
+.no:pop esi
+    pop edx
+    pop ecx
+    clc
+    ret
+
+; Draw each compact control using native bitmap pixels and a 2-pixel frame.
+aw_controls_draw:
+    pushad
+    call aw_control_table
+    jmp aw_table_draw
+aw_header_draw:
+    pushad
+    call aw_header_table
+aw_table_draw:
+.next:
+    test ecx, ecx
+    jz .done
+    push ecx
+    push esi
+    mov edi, [aw_geom]
+    movzx eax, word [esi+8]
+    add eax, [edi]
+    add eax, 2
+    mov [r_x], eax
+    movzx eax, word [esi+10]
+    add eax, [edi+4]
+    add eax, 2
+    mov [r_y], eax
+    movzx eax, word [esi+12]
+    mov [r_w], eax
+    movzx eax, word [esi+14]
+    mov [r_h], eax
+    mov dword [r_c], 0
+    call fill_rect
+    movzx eax, word [esi+6]
+    sub ax, [esi+14]
+    shr eax, 1
+    add ax, [esi+2]
+    add eax, 2
+    imul eax, 800
+    add eax, [aw_source]
+    movzx edx, word [esi+4]
+    sub dx, [esi+12]
+    shr edx, 1
+    add dx, [esi]
+    add eax, edx
+    add eax, 2
+    mov ebx, 800
+    mov ecx, [r_w]
+    sub ecx, 4
+    mov edx, [r_h]
+    sub edx, 4
+    mov esi, [r_x]
+    add esi, 2
+    mov edi, [r_y]
+    add edi, 2
+    call frame_copy
+    pop esi
+    pop ecx
+    add esi, 16
+    dec ecx
+    jmp .next
+.done:popad
+    ret
+
+; source x,y,w,h, then destination x,y,w,h. No glyph scaling.
+aw_paint_controls:
+%assign N 0
+%rep 7
+    dw 4+(N&1)*44,88+(N/2)*44,40,40, 4+(N&1)*40,86+(N/2)*40,36,36
+%assign N N+1
+%endrep
+    dw 8,278,80,24, 8,244,80,24
+    dw 4,312,84,44, 4,272,84,36
+%assign N 0
+%rep 16
+    dw 4+(N % 3)*31,364+(N/3)*31,28,28, 4+(N % 4)*22,312+(N/4)*22,20,20
+%assign N N+1
+%endrep
+    dw 4,552,40,40, 4,404,36,36
+    dw 48,552,40,40, 44,404,36,36
+aw_itge_controls:
+%assign N 0
+%rep 9
+    dw 8,86+N*46,48,42, 4+(N&1)*46,86+(N/2)*42,44,40
+%assign N N+1
+%endrep
+    dw 4,504,20,36, 4,300,20,36
+    dw 26,504,20,36, 26,300,20,36
+    dw 48,504,20,36, 48,300,20,36
+aw_controls_end:
+aw_header_table:
+    push eax
+    mov word [aw_header_controls+20], 80
+    mov word [aw_header_controls+28], 72
+    cmp byte [ui_ru], 0
+    je .ready
+    mov word [aw_header_controls+20], 112
+    mov word [aw_header_controls+28], 104
+.ready:
+    mov eax, ebp
+    shl eax, 4
+    mov ax, [aw_rect+eax+8]
+    sub ax, 104
+    mov [aw_header_controls+32], ax
+    add ax, 8
+    mov [aw_header_controls+40], ax
+    mov esi, aw_header_controls
+    mov ecx, 2
+    cmp ebp, 1
+    jne .done
+    cmp byte [fl_view], 0
+    je .done
+    inc ecx
+.done:
+    pop eax
+    ret
+aw_header_controls:
+    dw 4,42,80,34, 4,42,72,34
+    dw 92,42,80,34, 84,42,72,34
+    dw 700,42,96,34, 708,42,88,34
+aw_layout_end:

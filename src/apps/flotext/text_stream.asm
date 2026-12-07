@@ -469,7 +469,8 @@ txl_reveal:
     mov eax, [txl_row]
     cmp eax, [txl_top]
     jb .top
-    sub eax, 15
+    sub eax, [native_doc_rows]
+    inc eax
     jc .done
     cmp eax, [txl_top]
     jbe .done
