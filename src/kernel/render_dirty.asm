@@ -31,6 +31,7 @@ render_init:
 ; VGA is reset on resume even though the saved RAM screen remains intact.
 render_reset:
     pushad
+    mov dword [aw_valid], 0
     cmp byte [render_ready], 0
     je .done
     mov edi, RENDER_FRONT
@@ -200,7 +201,11 @@ frame_copy:
     clc
     ret
 
+aw_busy_flush:
+    ret
 render_flush:
+    cmp byte [aw_ctx], 0
+    jne aw_busy_flush
     pushad
     cmp byte [render_ready], 0
     je .done

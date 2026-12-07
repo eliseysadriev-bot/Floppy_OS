@@ -107,6 +107,8 @@ dlg_open_in:
     mov byte [dl_sel], 0xFF
     mov byte [dl_ren], 0
     mov byte [dl_ctx], 0
+    cmp byte [dl_app], 4
+    je .l
     mov esi, t2_nm
     mov al, [t2_dsk]
     cmp byte [dl_app], 0
@@ -173,6 +175,8 @@ dlg_list:
     jmp .le
 .nt0:
     mov dword [lst_ext], 0x6663702E
+    cmp byte [dl_app], 4
+    je .le
     cmp byte [dl_app], 1
     je .le
     mov dword [lst_ext], 0x6167732E
@@ -1052,6 +1056,12 @@ dlg_ok:
     mov esi, fn_buf
     mov al, [dl_disk]
     mov byte [d2_dlg], 0
+    cmp byte [dl_app], 4
+    jne .not_wallpaper
+    movzx edx, word [dl_fs3par]
+    call wp_apply
+    jmp .r
+.not_wallpaper:
     cmp byte [dl_app], 0
     jne .po
     call text_open_named
@@ -1089,7 +1099,9 @@ dl_mkname:
     cmp byte [dl_app], 0
     jne .pi
     jmp mkname
-.pi:cmp byte [dl_app], 1
+.pi:cmp byte [dl_app], 4
+    je mkname_p
+    cmp byte [dl_app], 1
     je mkname_p
     jmp mkname_s
 

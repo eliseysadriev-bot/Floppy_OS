@@ -3071,3 +3071,28 @@ slightly smaller in windowed mode. System, Open, Save to and error dialogs
 must not have a maximize button. Also support ordinary program windows.
 Wallpaper: select a FloPaint drawing through either Settings or the FloFile
 context menu and stretch it across the desktop. Keep the current OS style.
+
+2026-12-07: Native window sizes and personal wallpaper implemented.
+Title order is minus, square, X. System, Open, Save to and error dialogs have
+no square. Nine native ordinary windows maximize to 800x600 and restore their
+previous geometry. FloText, FloPaint, FloFile, FloItge and boil start fullscreen;
+their square switches to/from a movable native window. Text and document pixels
+are never scaled; File/Help have slightly less padding. The retained logical
+view uses native scrollbars when it exceeds the normal window viewport.
+Dragging uses an XOR outline, commits on release and cancels with Escape.
+Documents, dirty state, selections and application buffers survive switching
+and minimizing. Mouse coordinates map to the app view; hover does no screen
+copy. Retained surfaces are disposable and can be rebuilt after hibernation.
+Settings > Wallpaper... opens the PCF picker. FloFile PCF context menus also
+offer Set wallpaper. The image is stretched to 800x600 with all 16 colors.
+SETG stores its source disk, parent ID and exact name; cold boot reloads it.
+Invalid files leave current wallpaper intact; missing saved sources fall back
+to the native background. Choosing a desktop color returns to stripes.
+Russian dictionary storage uses spare calendar/Itge module padding; every
+module address/size and boot sector offset remain fixed. No build.bat changes.
+QEMU tests cover real title clicks and cancellation, four editor documents,
+mapped drawing/text input, File, modal Open, minimize/restore, outline/Escape,
+scrollbar pointer capture, cache reconstruction, Russian picker, PCF errors,
+and wallpaper persistence after a cold reboot. An actual hibernation cycle
+also restores the hidden text editor and an unsaved Paint canvas. The Back
+button remains anchored to the visible right edge of a normal FloFile window.

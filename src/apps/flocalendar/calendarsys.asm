@@ -31,11 +31,23 @@ dd MODSIZE
     jmp near cal_draw
     jmp near cal_hit
     jmp near cal_press
+    jmp near cal_is_minimized
  times 0x100 - ($ - $$) db 0
 ; Переменные размещены по постоянным адресам: ядро читает d2_cal и cal_x.
 %include "src/apps/flocalendar/calendar_data.asm"
  times 0x400 - ($ - $$) db 0
 %include "src/apps/flocalendar/calendar_body.asm"
+
+; Read-only state query; internal data offsets remain private.
+cal_is_minimized:
+    movzx eax, byte [cal_min]
+    ret
+
+; First 4200 dictionary bytes, after calendar code and before its fixed end.
+times 0xF00 - ($ - $$) db 0
+%assign RU_FIRST 0
+%assign RU_COUNT 4200
+%include "src/include/ru_storage.inc"
 
 MODSIZE equ 16
  times MODSIZE * 512 - ($ - $$) db 0

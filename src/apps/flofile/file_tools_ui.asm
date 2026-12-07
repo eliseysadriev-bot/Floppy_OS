@@ -163,7 +163,8 @@ fx_draw:
     mov esi, s_file
     call fx_button
     mov byte [fx_bid], 29
-    mov eax, 700
+    mov eax, [native_client_w]
+    sub eax, 100
     mov ecx, 96
     mov esi, s_back
     call fx_button
@@ -616,9 +617,12 @@ fx_hit:
 .file:mov al, 27
     ret
 .back:
-    cmp esi, 700
+    mov eax, [native_client_w]
+    sub eax, 100
+    cmp esi, eax
     jb .zero
-    cmp esi, 796
+    add eax, 96
+    cmp esi, eax
     jae .zero
     mov al, 29
     ret
@@ -1486,9 +1490,12 @@ fx_trash_toolbar_hit:
     jae .back
     mov al, 184
     ret
-.back:cmp esi, 700
+.back:mov eax, [native_client_w]
+    sub eax, 100
+    cmp esi, eax
     jb .none
-    cmp esi, 796
+    add eax, 96
+    cmp esi, eax
     jae .none
     mov al, 29
     ret

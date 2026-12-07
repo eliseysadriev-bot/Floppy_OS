@@ -270,7 +270,8 @@ files_draw:
     mov esi, s_fs3_preview
     call draw_big
 .no_fs3_label:
-    mov eax, 700
+    mov eax, [native_client_w]
+    sub eax, 100
     mov ebx, 42
     mov ecx, 96
     mov edx, 34
@@ -591,7 +592,14 @@ files_hit_legacy:
     add al, 100
     ret
 .oks:sub eax, ecx
-.nok:xor ecx, ecx
+.nok:
+    call ctx_wallpaper
+    jnc .no_wallpaper
+    cmp eax, 160
+    jb .no_wallpaper
+    mov al, 103
+    ret
+.no_wallpaper:xor ecx, ecx
     cmp eax, 40
     jb .sl
     mov ecx, 1                          ; вторая кнопка
@@ -695,9 +703,12 @@ files_hit_legacy:
     je .z
     add al, 150
     ret
-.v1:cmp esi, 700
+.v1:mov eax, [native_client_w]
+    sub eax, 100
+    cmp esi, eax
     jb .r1
-    cmp esi, 796
+    add eax, 96
+    cmp esi, eax
     ja .r1
     cmp edi, 42
     jb .r1
@@ -728,6 +739,17 @@ files_hit_legacy:
 
 ; Нажали мышью в Files: al - что
 files_press:
+    cmp al, 103
+    jne .not_wallpaper
+    mov byte [d2_ctx], 0
+    movzx esi, byte [ctx_i]
+    shl esi, 4
+    add esi, fl_names
+    movzx edx, word [fl_fs3parent]
+    mov al, [fl_disk]
+    call [wallpaper_api]
+    ret
+.not_wallpaper:
     cmp byte [d2_nm], 0
     jne .legacy
     cmp byte [d2_pr], 0
@@ -1315,7 +1337,7 @@ files_rclick:
     movzx eax, byte [ctx_k]
     imul eax, 40
     neg eax
-    add eax, 430
+    add eax, 390
     cmp [ctx_y], eax
     jbe .nc0
     mov [ctx_y], eax
@@ -1374,6 +1396,9 @@ ctx_draw:
     movzx eax, byte [ctx_k]             ; и сверху пункты Open in ...
     imul eax, 40
     add [pc_h], eax
+    call ctx_wallpaper
+    jnc .h
+    add dword [pc_h], 40
     jmp .h
 .tall:
     mov dword [pc_h], 80
@@ -1454,6 +1479,11 @@ ctx_draw:
 .st:add dword [t_y], 40
     mov esi, s_settings
     call draw_big
+    call ctx_wallpaper
+    jnc .e
+    add dword [t_y], 40
+    mov esi, s_wallpaper
+    call draw_big
     jmp .e
 .cr:mov esi, s_create
     call wbtn
@@ -1484,6 +1514,10 @@ ctx_wid:
     jae .rr
     mov dword [ctx_w], 256
 .rr:
+    call ctx_wallpaper
+    jnc .no_wallpaper
+    mov dword [ctx_w], 272
+.no_wallpaper:
     cmp byte [ui_ru], 0
     je .done
     cmp byte [d2_ctx], 1
@@ -2948,3 +2982,19 @@ fl_readonly:
     pop edx
     pop eax
     ret
+
+; CF=1 only for the PCF file context menu.
+ctx_wallpaper:
+    cmp byte [d2_ctx], 1
+    jne .no
+    cmp byte [ctx_m], 0
+    jne .no
+    cmp byte [ctx_k], 0
+    je .no
+    cmp byte [ctx_t], 0
+    jne .no
+    stc
+    ret
+.no:clc
+    ret
+s_wallpaper db "Set wallpaper",0

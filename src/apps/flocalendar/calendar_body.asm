@@ -223,7 +223,7 @@ cal_draw:
     call title_button_state
     mov eax, [cal_x]
     add eax, [cal_w]
-    sub eax, 64
+    sub eax, 88
     mov ebx, [cal_y]
     add ebx, 8
     call mbtn
@@ -473,7 +473,7 @@ cal_hit:
     cmp edi, 30
     ja .not_minus
     mov eax, [cal_w]
-    sub eax, 64
+    sub eax, 88
     cmp esi, eax
     jb .not_minus
     add eax, 24

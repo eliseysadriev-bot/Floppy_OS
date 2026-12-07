@@ -132,6 +132,9 @@ hibernate_boot:
     ret
 
 hibernate_save:
+    ; Disposable view caches share the staging region, not document storage.
+    ; Invalidate before snapshotting so an I/O failure also rebuilds safely.
+    mov dword [aw_valid], 0
     ; Capture a regular desktop, with the power dialog and input released.
     mov byte [pw_open], 0
     mov byte [pw_down], 0

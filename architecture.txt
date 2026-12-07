@@ -1,7 +1,7 @@
 Floppy OS architecture and maintenance map
 
-Updated: 2026-12-06
-Code baseline: 502ce7d plus the keyboard fixes mapped in this document.
+Updated: 2026-12-07
+Code baseline: e6ef81a plus native window/wallpaper changes mapped below.
 This describes the current implementation, not every planned 2.0 feature.
 All paths below are relative to the repository root unless stated otherwise.
 
@@ -469,3 +469,73 @@ after the boot-menu and title helpers. hibernate.asm fingerprints this range
 explicitly. Kernel size stays 256 sectors and the boot-menu offset is fixed.
 tools/tests/dialog_qemu.py checks mouse release/cancellation and state on
 disposable images, then removes those images while retaining PNG evidence.
+
+
+17. Native maximize and full-app window viewports (2026-12-07)
+
+src/desktop/window_size.asm owns the nine ordinary-window geometry snapshots
+and square buttons. Only the ordinary Z-order layer participates. The button
+order is minus, square, X. Modal System, Open/Save to and error windows never
+enter this path. Existing File and unsaved-work close routes remain in use.
+
+src/desktop/app_windows.asm wraps existing module API entries inside the kernel;
+module jump-table offsets stay unchanged. Apps retain logical 800x600 drawing,
+text metrics and model coordinates. A normal window presents a 1:1 viewport
+with native horizontal/vertical scrollbars; this is not document reflow or a
+scaled screenshot. File/Help lose four pixels of padding, not font pixels.
+Active drawing updates an app surface, then composites it into the retained
+desktop. Only changed VGA pixel groups are uploaded. Pure hover/hit wrappers
+convert coordinates without copying or painting a screen. Physical/logical
+mouse handoff is atomic and the IRQ keeps physical movement separately.
+
+aw_mode keeps the per-app window state; the existing z_stk keeps inactive app
+sessions. aw_valid describes disposable render caches, never document data.
+The cache region starts at 0x2000000: five 480000-byte surfaces followed by one
+480000-byte background scratch surface. Windowed full-app views require at
+least 36 MiB of BIOS-reported extended RAM. Caches are outside the hibernation
+payload and overlap the temporary hibernation staging area. hibernate_save
+invalidates them before capturing the payload, including the I/O failure path;
+render_reset also invalidates them. Hidden views rebuild from app models.
+The actual text, paint canvas, dirty flags and saved window geometry retain
+their existing owners and hibernation locations. Open/Save/errors stay physical
+modal overlays and do not inherit viewport coordinates or square controls.
+The append-only native_client_w shared value anchors the FloFile Back button
+to the visible header width while preserving its original fullscreen position.
+Calendar exposes a read-only cal_is_minimized entry appended to its module
+jump table; hidden Calendar chrome is never drawn over its restore badge.
+
+18. PCF desktop wallpaper (2026-12-07)
+
+src/desktop/wallpaper.asm validates a bounded PCF1 source before replacing the
+old image, preserves the mounted filesystem context and expands packed pixels
+to WP_PIXELS=0xF20000..0xF95300 using nearest-neighbor stretch to 800x600.
+This does not overlap Itge's picture clipboard at 0xF00000. WP_XMAP at 0x2E3000
+holds 800 source x offsets, after the reconstructed Russian dictionary.
+
+Settings has Wallpaper...; ordinary PCF files expose Set wallpaper in FloFile.
+The append-only wallpaper_api shared variable dispatches the FloFile action
+without extending the full kernel jump table. SETG bytes 32..57 contain WALL,
+active/disk bytes, parent ID and a 16-byte terminated filename. Old settings
+remain compatible. Startup loads the selected source without using timer-based
+busy waits before interrupts are initialized. Missing/bad saved sources use
+the native background. A desktop-color choice disables wallpaper explicitly.
+The desktop cache is invalidated on source/palette changes; the 16-color DAC
+stays stable while wallpaper or windowed drawing editors need it.
+
+19. Immutable Russian dictionary storage (2026-12-07)
+
+src/desktop/ru_dict.inc uses RU_DB records. src/include/ru_storage.inc emits
+two slices into existing module padding: the first 4200 bytes at calendar
+offset 0xF00 and the next 7000 at Itge offset 0x64A0, after the Russian font.
+An assembly assertion bounds total storage to 11200 bytes. Kernel startup
+reconstructs the exact byte stream at 0x2E0000 before translating any UI.
+This frees kernel code space without moving the fixed boot menu, module
+addresses, Russian font or filesystem sectors. Both slice owners already
+participate in the hibernation build fingerprint. Assembly needs no host
+generation step and build.bat is unchanged.
+
+tools/tests/windows_qemu.py builds the ordinary modules, runs the GUI and
+hibernation cases serially on copied disks and removes its large images/calendar
+output on exit. Do not modify its source image in another test concurrently.
+It retains small sources, listings and PNG evidence. Original disk hashes
+are checked. Tests need Python/Pillow only on the host, never in the guest.

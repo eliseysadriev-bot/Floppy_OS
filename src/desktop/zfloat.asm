@@ -52,6 +52,9 @@ fz_draw:
     ja .after_min                    ; calc/calendar/tasks use their own title controls
     call mn_fdraw
 .after_min:
+    mov ecx, [esp]
+    mov dl, [fz_ord+ecx]
+    call ws_draw
     pop ecx
 .n: inc ecx
     cmp ecx, 9

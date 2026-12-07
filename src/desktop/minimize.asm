@@ -43,7 +43,7 @@ mn_fdraw:
     mov esi, [mn_rp + edx * 4]
     mov eax, [esi]
     add eax, [esi + 8]
-    sub eax, 60
+    sub eax, 88
     mov ebx, [esi + 4]
     add ebx, 8
     xor edi, edi
@@ -93,6 +93,8 @@ mn_over:
 ; Keep only the original EN/RU language switch at its desktop coordinates.
 ; mn_arrow is retained as an entry point for redraw and fullscreen app APIs.
 mn_arrow:
+    cmp byte [aw_ctx], 0
+    jne mn_arrow_skip
     pushad
     xor edi, edi
     cmp byte [mn_pr], 0x81
@@ -133,6 +135,9 @@ mn_arrow:
     pop dword [cw_y]
     pop dword [cw_x]
     popad
+    ret
+
+mn_arrow_skip:
     ret
 
 ; Compatibility for fullscreen app redraws. The taskbar has no content.
@@ -182,7 +187,7 @@ mn_chk:
     cmp ebx, [esi + 12]
     ja .no
     mov ecx, [esi + 8]
-    sub ecx, 60
+    sub ecx, 88
     cmp eax, ecx
     jb .yes
     add ecx, 24
@@ -232,6 +237,13 @@ mn_find:
     mov byte [mn_ov], 0x81
     jmp .out
 .windows:
+    mov dl, [fz_hown]
+    test dl, dl
+    jz .ordinary_windows
+    call ws_hit
+    cmp byte [mn_ov], 0
+    jne .out
+.ordinary_windows:
     ; Only draw/hit the minimize control of the topmost window under mouse.
     movzx edx, byte [fz_hown]
     cmp edx, 6
@@ -305,6 +317,9 @@ mn_restore:
 .p: movzx eax, byte [mn_app + edx - 6]
     call z_hide_others
     mov byte [esi], 1
+    call aw_is_window
+    jnc .r
+    mov dword [z_fz_hidden_mask], 0
 .r: popad
     ret
 
@@ -318,6 +333,21 @@ mn_release:
     jne .done
     cmp al, 0x81
     je .lang
+    cmp al, 0xB6
+    jb .floating_square
+    cmp al, 0xBA
+    ja .floating_square
+    call aw_toggle
+    jmp .done
+.floating_square:
+    cmp al, 0x91
+    jb .not_square
+    cmp al, 0x99
+    ja .not_square
+    sub al, 0x90
+    call ws_toggle
+    jmp .done
+.not_square:
     cmp al, 0x27
     jb .minimize
     cmp al, 0x2B

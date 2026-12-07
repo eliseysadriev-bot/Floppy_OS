@@ -46,6 +46,12 @@ times 0x200 - ($ - $$) db 0
 
 times 0x6000 - ($ - $$) db 0
 %include "src/include/rufont.inc"                    ; русский шрифт, лежит по адресу RUFONT
+; Remaining dictionary bytes follow the immutable Russian font.
+times 0x64A0 - ($ - $$) db 0
+%assign RU_FIRST 4200
+%assign RU_COUNT 7000
+%include "src/include/ru_storage.inc"
+
 MODSIZE equ 64
 times MODSIZE * 512 - ($ - $$) db 0
 ; FloCalendar.sys идёт сразу после 64 секторов FloItge.

@@ -37,6 +37,7 @@ z_hide_others:
 ; Приложение al закрыли (флаг уже погашен): если сверху никого нет - вернуть спрятанное
 z_restore:
     pushad
+    call aw_on_close
     ; Recover the visibility layer saved when this fullscreen app opened.
     movzx ebp, al
     call z_remove                      ; must use incoming app ID, not saved mask
@@ -59,7 +60,10 @@ z_restore:
     movzx eax, byte [z_stk + eax]
     mov esi, [z_flags + eax * 4]
     mov byte [esi], 1
-.r: popad
+.r: call aw_is_window
+    jnc .visible
+    mov dword [z_fz_hidden_mask], 0
+.visible: popad
     ret
 
 ; Убрать приложение al из стопки (если оно там есть)

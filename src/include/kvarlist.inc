@@ -89,3 +89,9 @@ KVD fclip_parent, 0
 ; Mounted filesystem and physically read-only FAT media.
 KVB fs_state, 2
 KVD fat_ro_mask, 0
+
+; Optional native desktop service, append-only shared state.
+KVD wallpaper_api, wp_apply
+
+; Logical header width of the current native app view (append-only).
+KVD native_client_w, 800

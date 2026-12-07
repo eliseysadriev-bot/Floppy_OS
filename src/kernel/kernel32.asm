@@ -21,35 +21,105 @@ VGA     equ 0xA0000
 %include "src/include/modvars.inc"
 %assign TI 0
 %macro TAPI 1
+%ifidni %1, text_draw
+raw_%1 equ TJ + 5 * TI
+%elifidni %1, text_hit
+raw_%1 equ TJ + 5 * TI
+%elifidni %1, text_key
+raw_%1 equ TJ + 5 * TI
+%elifidni %1, tx_sel_move
+raw_%1 equ TJ + 5 * TI
+%elifidni %1, tx_click
+raw_%1 equ TJ + 5 * TI
+%else
 %1 equ TJ + 5 * TI
+%endif
 %assign TI TI + 1
 %endmacro
 %include "src/include/tapilist.inc"
 %include "src/include/textvars.inc"
 %assign PI 0
 %macro PAPI 1
+%ifidni %1, paint_draw
+raw_%1 equ PJ + 5 * PI
+%elifidni %1, paint_hit
+raw_%1 equ PJ + 5 * PI
+%elifidni %1, paint_key
+raw_%1 equ PJ + 5 * PI
+%elifidni %1, paint_move
+raw_%1 equ PJ + 5 * PI
+%elifidni %1, paint_press
+raw_%1 equ PJ + 5 * PI
+%elifidni %1, paint_release
+raw_%1 equ PJ + 5 * PI
+%elifidni %1, pa_ckind
+raw_%1 equ PJ + 5 * PI
+%else
 %1 equ PJ + 5 * PI
+%endif
 %assign PI PI + 1
 %endmacro
 %include "src/include/papilist.inc"
 %include "src/include/paintvars.inc"
 %assign FI 0
 %macro FAPI 1
+%ifidni %1, files_draw
+raw_%1 equ FJ + 5 * FI
+%elifidni %1, files_hit
+raw_%1 equ FJ + 5 * FI
+%elifidni %1, files_press
+raw_%1 equ FJ + 5 * FI
+%elifidni %1, files_key
+raw_%1 equ FJ + 5 * FI
+%elifidni %1, files_rclick
+raw_%1 equ FJ + 5 * FI
+%elifidni %1, files_tools_motion
+raw_%1 equ FJ + 5 * FI
+%else
 %1 equ FJ + 5 * FI
+%endif
 %assign FI FI + 1
 %endmacro
 %include "src/include/fapilist.inc"
 %include "src/include/filevars.inc"
 %assign BI 0
 %macro BAPI 1
+%ifidni %1, boil_draw
+raw_%1 equ BJ + 5 * BI
+%elifidni %1, boil_hit
+raw_%1 equ BJ + 5 * BI
+%elifidni %1, boil_press
+raw_%1 equ BJ + 5 * BI
+%elifidni %1, boil_key
+raw_%1 equ BJ + 5 * BI
+%else
 %1 equ BJ + 5 * BI
+%endif
 %assign BI BI + 1
 %endmacro
 %include "src/include/bapilist.inc"
 %include "src/include/boilvars.inc"
 %assign II 0
 %macro IAPI 1
+%ifidni %1, itge_draw
+raw_%1 equ IJ + 5 * II
+%elifidni %1, itge_hit
+raw_%1 equ IJ + 5 * II
+%elifidni %1, itge_key
+raw_%1 equ IJ + 5 * II
+%elifidni %1, itge_press
+raw_%1 equ IJ + 5 * II
+%elifidni %1, itge_release
+raw_%1 equ IJ + 5 * II
+%elifidni %1, itge_move
+raw_%1 equ IJ + 5 * II
+%elifidni %1, itge_rclick
+raw_%1 equ IJ + 5 * II
+%elifidni %1, itge_wheel
+raw_%1 equ IJ + 5 * II
+%else
 %1 equ IJ + 5 * II
+%endif
 %assign II II + 1
 %endmacro
 %include "src/include/iapilist.inc"
@@ -90,6 +160,7 @@ start:
     mov ecx, KBSS_N / 4
     xor eax, eax
     rep stosd
+    call ru_dict_init
     call font_init
     call render_init
     call set_palette
@@ -102,6 +173,7 @@ start:
     call hibernate_boot                 ; a valid saved session resumes directly
     call bs_progress
     call st_load
+    call wp_reload
     call bs_progress
     call fs_pc_scan
     call bs_progress
@@ -226,6 +298,13 @@ keys:
     call cursor_show
     jmp .l
 .fs3_alert_not_active:
+    cmp byte [aw_drag], 0
+    je .not_aw_drag
+    cmp al, 27
+    jne .l
+    call aw_cancel_drag
+    jmp .l
+.not_aw_drag:
     cmp byte [com_active], 0
     je .not_com_key
     cmp byte [com_paused], 0
@@ -478,7 +557,16 @@ draw_desktop_scene:
     call render_mark
     jmp .buttons
 .background:
-    RECT 0, 0, 800, 600, 3
+    mov dword [r_x], 0
+    mov dword [r_y], 0
+    mov dword [r_w], 800
+    mov dword [r_h], 600
+    mov dword [r_c], 3
+    cmp byte [editor_palette_active], 0
+    je .desktop_fill
+    mov dword [r_c], 1
+.desktop_fill:
+    call fill_rect
     xor ebx, ebx                        ; фон: тонкие полоски через пиксель
 .s: mov eax, ebx
     shl eax, 2
@@ -487,6 +575,10 @@ draw_desktop_scene:
     mov dword [r_w], 2
     mov dword [r_h], 600
     mov dword [r_c], 4
+    cmp byte [editor_palette_active], 0
+    je .stripe_fill
+    mov dword [r_c], 9
+.stripe_fill:
     call fill_rect
     inc ebx
     cmp ebx, 200
@@ -494,6 +586,7 @@ draw_desktop_scene:
     CRECT 13, 13, 388, 290, C_BLACK, 3, 2, 2, 4     ; окно: жёсткая тень
     CRECT 8, 8, 383, 285, C_BLACK, 3, 2, 2, 4
     CRECT 9, 9, 382, 284, C_WHITE, 2, 1, 1, 3
+    call wp_draw
     cmp byte [render_ready], 0
     je .buttons
     mov esi, RENDER_CANVAS
@@ -1317,6 +1410,11 @@ mouse_irq:
     and byte [m_btn], 7
     movsx ecx, byte [mp + 1]            ; на сколько сдвинули по x
     movsx edx, byte [mp + 2]            ; по y (вверх - плюс)
+    cmp byte [aw_ctx], 0
+    je .physical_mouse
+    call aw_mouse_irq
+    jmp .d
+.physical_mouse:
     add [m_x], ecx
     sub [m_y], edx
     cmp dword [m_x], 0
@@ -2202,7 +2300,7 @@ win_show:
     jmp text_draw
 
 ; Ползунок тянут мышью
-sb_set:
+raw_sb_set:
     cmp byte [sb_ctx], 4
     je st_slset
     pushad
@@ -2234,7 +2332,7 @@ sb_set:
     ret
 
 ; Взяли ползунок: запоминаем, за какое место; мимо ползунка - страница в ту сторону
-sb_grab:
+raw_sb_grab:
     pushad
     call sb_params
     sub ebx, eax
@@ -2618,6 +2716,7 @@ redraw:
     jmp frame_end
 
 redraw_scene:
+    call aw_suspend
     mov dword [ui_rect_count], 0
     cmp byte [com_active], 0
     je .not_com
@@ -2639,8 +2738,12 @@ redraw_scene:
     or al, [d2_boil]
     or al, [d2_itge]
     test al, al
-    jnz .a
+    jz .desktop
+    call aw_is_window
+    jnc .a
+.desktop:
     call draw_desktop
+    call aw_underlays
  .a: cmp byte [d2_files], 0
     je .b
     call files_draw
@@ -3374,6 +3477,8 @@ mouse_event:
     pushad
     call hit
     mov [t_id], al
+    call aw_mouse_event
+    jc .r
     push eax
     call mouse_scroll
     pop eax
@@ -4644,8 +4749,11 @@ mouse_event:
     je .ui_button_cancel
     jmp .ui_button_activate
 .ui_not_error:
+    cmp dl, 19
+    je .ui_settings_owner
     cmp dl, TV_SETTINGS_BUTTON
     jne .ui_not_settings
+.ui_settings_owner:
     cmp byte [fz_hown], 2
     jne .ui_button_cancel
     jmp .ui_button_activate
@@ -4668,6 +4776,8 @@ mouse_event:
     je .ui_dlg_action
     cmp dl, 6
     je .ui_dlg_action
+    cmp dl, 19
+    je .ui_wallpaper_action
     cmp dl, TV_SETTINGS_BUTTON
     je .ui_settings_action
     cmp dl, 4
@@ -4693,6 +4803,9 @@ mouse_event:
     mov byte [err_file_menu], 0
     mov byte [d2_err], 0
     call redraw
+    jmp .r
+.ui_wallpaper_action:
+    call wp_pick
     jmp .r
 .ui_settings_action:
     call st_startup_toggle
@@ -5043,6 +5156,8 @@ cursor_hide:
     mov byte [cu_on], 0
 .r: ret
 cursor_show:
+    cmp byte [aw_ctx], 0
+    jne .already
     call render_flush
     cmp byte [bs_active], 0
     jne .already
@@ -5588,12 +5703,15 @@ flop_img:
 %include "src/desktop/about.asm"
 %include "src/desktop/bootsplash.asm"
 %include "src/desktop/settings.asm"
+%include "src/desktop/wallpaper.asm"
 %include "src/desktop/loading.asm"
 %include "src/desktop/zorder.asm"
 %include "src/kernel/panic.asm"
 %include "src/filesystems/fs3_alert.asm"
 %include "src/desktop/egg.asm"
 %include "src/desktop/zfloat.asm"
+%include "src/desktop/window_size.asm"
+%include "src/desktop/app_windows.asm"
 %include "src/desktop/minimize.asm"
 %include "src/desktop/welcome.asm"
 %include "src/filesystems/disks.asm"
@@ -5842,7 +5960,19 @@ ui_tr:
     pop ebx
     pop eax
 .r: ret
-%include "src/desktop/ru_dict.inc"
+; Immutable dictionary reconstructed from module padding; no boot offsets move.
+ru_dict equ 0x2E0000
+ru_dict_init:
+    pushad
+    mov esi, 0x54F00
+    mov edi, ru_dict
+    mov ecx, 4200 / 4
+    rep movsd
+    mov esi, 0x4E4A0
+    mov ecx, 7000 / 4
+    rep movsd
+    popad
+    ret
 cu_dyn  equ KBSS + 0x800
 cu_msk equ KBSS + 0x900              ; four masks per row, up to 19 * 4 rows
 ; Only Trash owns Ctrl+E+T; all other apps keep their existing shortcuts.

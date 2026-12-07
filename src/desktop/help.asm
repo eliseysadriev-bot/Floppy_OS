@@ -28,7 +28,7 @@ hp_id:
     ret
 
 ; Нарисовать кнопку Help у программы на весь экран
-hp_draw:
+raw_hp_draw:
     pushad
     call hp_id
     test al, al
@@ -182,7 +182,7 @@ hp_win:
     ret
 
 ; Мышь над кнопкой Help или над открытой панелью? CF = 1: да, al = 197. Остальные регистры целы
-hp_hit:
+raw_hp_hit:
     push ebx
     push ecx
     push edx

@@ -377,3 +377,15 @@ Executable File Program. A general EFP runtime is not yet specified.
 Walking animation and program/file lessons are deferred to version 3.0.
 The final artwork still requires agreement. The current requirements and
 open questions are recorded in docs/FLIPPY_TRAINING_REQUIREMENTS.txt.
+
+
+2026-12-07: Preserve native text size in normal program windows.
+The author chose unchanged text size and slightly smaller buttons. Full apps
+therefore retain their logical drawing/model coordinates and use a 1:1 native
+viewport with scrollbars, rather than reducing glyphs or changing file formats.
+Title controls are ordered minus, square, X, as explicitly requested.
+Window render caches are disposable; document state remains in each app.
+Wallpaper uses existing PCF drawings, both agreed selection routes and a
+stretched desktop image. No new runtime image format or scripting dependency
+was introduced. Dictionary slices use existing module padding to keep all
+boot and module layout contracts intact while freeing kernel code space.

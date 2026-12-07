@@ -46,6 +46,19 @@ st_save:
     mov al, [app_profile]
     mov [edi + 14], al
     mov dword [edi + 15], 'PKG1'
+    mov dword [edi + 32], 'WALL'
+    mov al, [wp_active]
+    mov [edi + 36], al
+    mov al, [wp_disk]
+    mov [edi + 37], al
+    mov eax, [wp_parent]
+    mov [edi + 38], eax
+    push edi
+    add edi, 42
+    mov esi, wp_name
+    mov ecx, 4
+    rep movsd
+    pop edi
     mov eax, ST_SECT
     mov dl, [sys_dsk]
     mov ebx, IST_DIR
@@ -71,6 +84,24 @@ st_load:
     mov esi, IST_DIR
     cmp dword [esi], 'SETG'
     jne .r
+    cmp dword [esi + 32], 'WALL'
+    jne .no_wallpaper
+    cmp byte [esi + 36], 1
+    jne .no_wallpaper
+    cmp byte [esi + 57], 0
+    jne .no_wallpaper
+    mov al, [esi + 37]
+    mov [wp_disk], al
+    mov eax, [esi + 38]
+    mov [wp_parent], eax
+    push esi
+    add esi, 42
+    mov edi, wp_name
+    mov ecx, 4
+    rep movsd
+    pop esi
+    mov byte [wp_active], 1
+.no_wallpaper:
     cmp byte [esi + 4], 3
     ja .r
     cmp byte [esi + 5], 3
@@ -338,6 +369,7 @@ st_draw:
     je .rg
     cmp byte [st_sec], 0
     jne .tm
+    call wp_button
     xor eax, eax                        ; цвет рабочего стола
     call st_rowy
     mov [sk_y], eax
@@ -728,6 +760,18 @@ st_hit:
 .rw:cmp byte [st_sec], 1
     je .tmr
     ja .rgr
+    mov eax, edi
+    sub eax, 132
+    cmp eax, 36
+    jae .not_wallpaper
+    cmp esi, 240
+    jb .not_wallpaper
+    cmp esi, 464
+    jae .not_wallpaper
+    mov byte [st_sub], 40
+    mov al, 255
+    jmp .y
+.not_wallpaper:
     call st_pitch
     mov ecx, eax
     mov eax, edi
@@ -849,6 +893,14 @@ st_hit:
 
 ; Нажали мышью в окне Settings: al - что
 st_press:
+    cmp al, 255
+    jne .not_wallpaper
+    cmp byte [st_sub], 40
+    jne .not_wallpaper
+    mov dl, 19
+    call ui_button_capture
+    jmp redraw
+.not_wallpaper:
     cmp al, TV_SETTINGS_HIT
     jne .region
     mov byte [st_menu], 0
@@ -920,11 +972,13 @@ st_press:
     cmp al, 248
     je .b1
     mov dl, 1
-.b1:add [dk_theme], dl
+.b1:mov byte [wp_active], 0
+    mov byte [render_desktop_valid], 0
+    add [dk_theme], dl
     and byte [dk_theme], 3
     call pal_theme
     call st_save
-    jmp st_draw
+    jmp redraw
 .c: cmp al, 251
     ja .d
     mov dl, 1
@@ -1089,9 +1143,15 @@ sync_editor_palette:
     pushad
     mov al, [d2_paint]
     or al, [d2_itge]
+    or al, [wp_active]
+    test dword [aw_mode], (1<<3)|(1<<5)
+    jz .no_windowed_palette
+    or al, 1
+.no_windowed_palette:
     cmp al, [editor_palette_active]
     je .done
     mov [editor_palette_active], al
+    mov byte [render_desktop_valid], 0
     test al, al
     jz .desktop
     mov esi, editor_dac

@@ -6,6 +6,11 @@ UI_RECT_MAX equ 128
 
 ui_button_rect:
     pushad
+    push dword [r_x]
+    push dword [r_y]
+    push dword [r_w]
+    push dword [r_h]
+    call aw_ui_rect
     mov esi, UI_RECTS
     mov ecx, [ui_rect_count]
 .find:
@@ -41,6 +46,10 @@ ui_button_rect:
     movzx eax, byte [ui_draw_owner]
     mov [esi+20], eax
 .done:
+    pop dword [r_h]
+    pop dword [r_w]
+    pop dword [r_y]
+    pop dword [r_x]
     popad
     ret
 
