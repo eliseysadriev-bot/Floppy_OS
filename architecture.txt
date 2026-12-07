@@ -539,3 +539,26 @@ hibernation cases serially on copied disks and removes its large images/calendar
 output on exit. Do not modify its source image in another test concurrently.
 It retains small sources, listings and PNG evidence. Original disk hashes
 are checked. Tests need Python/Pillow only on the host, never in the guest.
+
+
+2026-12-07: Window viewport fit and native resize controls.
+Normal full-app windows now start at (72,48), 640x480. Their lower-right
+16x16 solid black square uses the same visual and diagonal pointer as the
+ordinary native windows. Resize captures the pointer, draws only an XOR outline,
+commits on release, clamps to 480x320 and screen bounds, and cancels with Escape.
+Maximize/restore retains the chosen normal geometry and leaves app data intact.
+The caption clears enough room for the title when the frame becomes narrower.
+
+aw_measure bounds the rendered text/file-list area excluding unused white
+margins; drawing editors and games retain their complete drawable canvas/page.
+Existing native inner list bars remain reachable when their documents overflow.
+aw_fit determines each axis separately, removes unnecessary viewport bars and
+clamps offsets when content shrinks. The footer reserves the resize square.
+aw_bars calls the existing sbar renderer: blue track, black thumb outline and
+white thumb. Thumb capture preserves its clicked offset and stays a hand while
+dragged outside. No extra palette or wallpaper change is made by this feature.
+
+tools/tests/_window_fit_case.py covers fitting and overflowing text, conditional
+bars, resize smaller/larger, Escape, maximum-size restore and document bytes.
+The full window test runner includes it; existing chrome/native-scroll tests
+now use content that actually overflows and the current viewport geometry.

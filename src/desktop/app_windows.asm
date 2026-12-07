@@ -12,7 +12,7 @@ aw_mouse_x dd 0
 aw_mouse_y dd 0
 aw_panx times 6 dd 0
 aw_pany times 6 dd 0
-aw_rect times 6 dd 24, 16, 752, 568
+aw_rect times 6 dd 72, 48, 640, 480
 aw_scroll db 0
 aw_down db 0
 aw_client_down db 0
@@ -21,6 +21,14 @@ aw_newx dd 0
 aw_newy dd 0
 aw_grabx dd 0
 aw_graby dd 0
+aw_neww dd 0
+aw_newh dd 0
+aw_offset dd 0
+aw_cw times 6 dd 800
+aw_ch times 6 dd 520
+aw_vw times 6 dd 0
+aw_vh times 6 dd 0
+aw_bar times 6 db 0
 
 ; EAX=app ID. Return its fixed-size retained surface in ESI.
 aw_surface:
@@ -185,6 +193,7 @@ aw_commit:
     rep movsd
     mov eax, [aw_id]
     bts dword [aw_valid], eax
+    call aw_measure
     call aw_unmap_mouse
     mov esi, AW_BACK
     mov edi, RENDER_CANVAS
@@ -235,6 +244,7 @@ aw_compose:
     bt dword [aw_valid], ebp
     jnc .done
     mov [aw_geom], edi
+    call aw_fit
     mov eax, [edi]
     mov [r_x], eax
     mov eax, [edi+4]
@@ -280,10 +290,8 @@ aw_compose:
     mov edi, [aw_geom]
     mov esi, [edi]
     add esi, 2
-    mov ecx, [edi+8]
-    sub ecx, 24
-    mov edx, [edi+12]
-    sub edx, 104
+    mov ecx, [aw_vw+ebp*4]
+    mov edx, [aw_vh+ebp*4]
     mov edi, [edi+4]
     add edi, 82
     call frame_copy
@@ -293,87 +301,162 @@ aw_compose:
 .done:popad
     ret
 
+ ; Text and file lists need no outer bars around unused white space.
+; Drawing editors and games retain their complete drawable canvas/page.
+aw_measure:
+    pushad
+    mov ebp, [aw_id]
+    cmp ebp, 2
+    ja .done
+    cmp byte [hp_on], 0
+    jne .done
+    cmp ebp, 2
+    jne .files
+    cmp byte [t_menu], 0
+    jne .done
+    jmp .scan
+.files:
+.scan:
+    mov eax, ebp
+    call aw_surface
+    add esi, 80*800
+    mov ebx, 200
+    mov edi, 64
+    xor edx, edx
+.row:
+    mov ecx, 780
+.pixel:
+    dec ecx
+    cmp byte [esi+ecx], 15
+    jne .found
+    test ecx, ecx
+    jnz .pixel
+    jmp .next
+.found:
+    lea eax, [ecx+9]
+    cmp ebx, eax
+    cmovb ebx, eax
+    lea edi, [edx+9]
+.next:
+    add esi, 800
+    inc edx
+    cmp edx, 520
+    jb .row
+    ; Existing inner list bars remain reachable when the document needs them.
+    cmp ebp, 2
+    jne .file_bar
+    call tx_total
+    cmp eax, 16
+    jbe .bounded
+    jmp .full
+.file_bar:
+    cmp byte [fl_cnt], 14
+    jbe .bounded
+.full:
+    mov ebx, 800
+    mov edi, 520
+.bounded:
+    mov eax, 800
+    cmp ebx, eax
+    cmova ebx, eax
+    mov eax, 520
+    cmp edi, eax
+    cmova edi, eax
+    mov [aw_cw+ebp*4], ebx
+    mov [aw_ch+ebp*4], edi
+.done:popad
+    ret
+
+; EBP=app ID, EDI=window geometry. The footer holds the native resize square.
+aw_fit:
+    pushad
+    mov ecx, [edi+8]
+    sub ecx, 4
+    mov edx, [edi+12]
+    sub edx, 100
+    xor ebx, ebx
+    cmp [aw_ch+ebp*4], edx
+    jbe .horizontal
+    or bl, 1
+    sub ecx, 16
+.horizontal:
+    cmp [aw_cw+ebp*4], ecx
+    jbe .store
+    or bl, 2
+.store:
+    mov [aw_bar+ebp], bl
+    mov [aw_vw+ebp*4], ecx
+    mov [aw_vh+ebp*4], edx
+    mov eax, [aw_cw+ebp*4]
+    sub eax, ecx
+    xor ebx, ebx
+    cmp eax, ebx
+    cmovl eax, ebx
+    cmp [aw_panx+ebp*4], eax
+    jbe .vertical
+    mov [aw_panx+ebp*4], eax
+.vertical:
+    mov eax, [aw_ch+ebp*4]
+    sub eax, edx
+    cmp eax, ebx
+    cmovl eax, ebx
+    cmp [aw_pany+ebp*4], eax
+    jbe .done
+    mov [aw_pany+ebp*4], eax
+.done:popad
+    ret
+
 aw_bars:
+    pushad
+    mov edi, [aw_geom]
+    test byte [aw_bar+ebp], 1
+    jz .horizontal
+    mov eax, [edi]
+    add eax, [edi+8]
+    sub eax, 18
+    mov ebx, [edi+4]
+    add ebx, 82
+    mov ecx, [aw_vh+ebp*4]
+    xor edx, edx
+    mov esi, ecx
+    mov edi, [aw_ch+ebp*4]
+    push ebp
+    mov ebp, [aw_pany+ebp*4]
+    mov dword [sb_w], 16
+    call sbar
+    pop ebp
+.horizontal:
+    mov edi, [aw_geom]
+    test byte [aw_bar+ebp], 2
+    jz .grip
+    mov eax, [edi]
+    add eax, 2
+    mov ebx, [edi+4]
+    add ebx, [edi+12]
+    sub ebx, 18
+    mov ecx, [aw_vw+ebp*4]
+    mov edx, 1
+    mov esi, ecx
+    mov edi, [aw_cw+ebp*4]
+    push ebp
+    mov ebp, [aw_panx+ebp*4]
+    call sbar
+    pop ebp
+.grip:
     mov edi, [aw_geom]
     mov eax, [edi]
     add eax, [edi+8]
-    sub eax, 22
-    mov [r_x], eax
-    mov eax, [edi+4]
-    add eax, 82
-    mov [r_y], eax
-    mov dword [r_w], 20
-    mov eax, [edi+12]
-    sub eax, 104
-    mov [r_h], eax
-    mov dword [r_c], C_BLACK
-    call fill_rect
-    add dword [r_x], 2
-    add dword [r_y], 2
-    sub dword [r_w], 4
-    sub dword [r_h], 4
-    mov dword [r_c], C_WHITE
-    call fill_rect
-    mov eax, [r_h]
-    imul eax, [r_h]
-    xor edx, edx
-    mov ecx, 520
-    div ecx
-    mov [aw_vlen], eax
-    mov ecx, [r_h]
-    sub ecx, eax
-    mov eax, [aw_pany+ebp*4]
-    imul eax, ecx
-    mov ecx, 520
-    sub ecx, [r_h]
-    sub ecx, 4
-    xor edx, edx
-    div ecx
-    add [r_y], eax
-    mov eax, [aw_vlen]
-    mov [r_h], eax
-    mov dword [r_c], C_BLUE
-    call fill_rect
-    mov edi, [aw_geom]
-    mov eax, [edi]
-    add eax, 2
+    sub eax, 18
     mov [r_x], eax
     mov eax, [edi+4]
     add eax, [edi+12]
-    sub eax, 22
+    sub eax, 18
     mov [r_y], eax
-    mov eax, [edi+8]
-    sub eax, 24
-    mov [r_w], eax
-    mov dword [r_h], 20
+    mov dword [r_w], 16
+    mov dword [r_h], 16
     mov dword [r_c], C_BLACK
     call fill_rect
-    add dword [r_x], 2
-    add dword [r_y], 2
-    sub dword [r_w], 4
-    sub dword [r_h], 4
-    mov dword [r_c], C_WHITE
-    call fill_rect
-    mov eax, [r_w]
-    imul eax, [r_w]
-    xor edx, edx
-    mov ecx, 800
-    div ecx
-    mov [aw_hlen], eax
-    mov ecx, [r_w]
-    sub ecx, eax
-    mov eax, [aw_panx+ebp*4]
-    imul eax, ecx
-    mov ecx, 800
-    sub ecx, [r_w]
-    sub ecx, 4
-    xor edx, edx
-    div ecx
-    add [r_x], eax
-    mov eax, [aw_hlen]
-    mov [r_w], eax
-    mov dword [r_c], C_BLUE
-    call fill_rect
+    popad
     ret
 
 ; Cached inactive windowed sessions under the active app, in existing stack order.
@@ -415,15 +498,24 @@ aw_hlen dd 0
 aw_titles dd 0,s_ffile,s_ftext,s_fpaint,s_gboil,s_fitge
 aw_caption:
     mov edi, [aw_geom]
-    mov eax, [edi]
-    add eax, 258
+    mov esi, [aw_titles+ebp*4]
+    call strlen
+    shl ecx, 4
+    mov eax, [edi+8]
+    sub eax, ecx
+    shr eax, 1
+    sub eax, 8
+    and eax, -16
+    mov edx, eax
+    add eax, [edi]
     mov [r_x], eax
+    mov eax, [edi+8]
+    sub eax, edx
+    sub eax, 2
+    mov [r_w], eax
     mov eax, [edi+4]
     add eax, 2
     mov [r_y], eax
-    mov eax, [edi+8]
-    sub eax, 260
-    mov [r_w], eax
     mov dword [r_h], 36
     mov dword [r_c], 15
     call fill_rect
@@ -574,18 +666,59 @@ aw_mouse_event:
     mov [aw_newx], eax
     mov eax, [edi+4]
     mov [aw_newy], eax
+    mov eax, [edi+8]
+    mov [aw_neww], eax
+    mov eax, [edi+12]
+    mov [aw_newh], eax
     mov byte [aw_drag], 1
     call aw_outline
     jmp .consume
 .body:
     mov eax, [edi+8]
-    sub eax, 22
+    sub eax, 18
+    cmp esi, eax
+    jb .not_grip
+    mov eax, [edi+12]
+    sub eax, 18
+    cmp ebx, eax
+    jb .not_grip
+    mov byte [cu_kind], 11
+    test byte [m_btn], 1
+    jz .consume
+    mov eax, [edi]
+    mov [aw_newx], eax
+    mov eax, [edi+4]
+    mov [aw_newy], eax
+    mov eax, [edi+8]
+    mov [aw_neww], eax
+    sub eax, esi
+    mov [aw_grabx], eax
+    mov eax, [edi+12]
+    mov [aw_newh], eax
+    sub eax, ebx
+    mov [aw_graby], eax
+    mov byte [aw_drag], 2
+    call aw_outline
+    jmp .consume
+.not_grip:
+    test byte [aw_bar+ebp], 1
+    jz .not_vertical
+    mov eax, [edi+8]
+    sub eax, 18
     cmp esi, eax
     jae .vertical
+.not_vertical:
+    test byte [aw_bar+ebp], 2
+    jz .client
     mov eax, [edi+12]
-    sub eax, 22
+    sub eax, 18
     cmp ebx, eax
     jae .horizontal
+.client:
+    mov eax, [edi+12]
+    sub eax, 18
+    cmp ebx, eax
+    jae .consume
     test byte [m_btn], 1
     jz .pass
     mov byte [aw_client_down], 1
@@ -593,45 +726,61 @@ aw_mouse_event:
 .vertical:
     cmp ebx, 82
     jl .consume
-    mov byte [cu_kind], 1
-    test byte [m_btn], 1
-    jz .consume
-    mov byte [aw_scroll], 1
-    jmp .scrolling
+    mov al, 1
+    jmp .bar_start
 .horizontal:
+    mov al, 2
+.bar_start:
     mov byte [cu_kind], 1
     test byte [m_btn], 1
     jz .consume
-    mov byte [aw_scroll], 2
+    mov [aw_scroll], al
+    call aw_scroll_params
+    ; Grab the thumb at the clicked offset; clicking the track centers it.
+    push ebx
+    call sblen
+    mov ebx, edi
+    sub ebx, esi
+    mov edx, ecx
+    sub edx, 4
+    sub edx, eax
+    push eax
+    mov eax, [aw_scroll_pan]
+    imul eax, edx
+    xor edx, edx
+    div ebx
+    mov ecx, eax
+    pop eax
+    pop ebx
+    sub ebx, ecx
+    sub ebx, 2
+    cmp ebx, eax
+    jb .grab
+    mov ebx, eax
+    shr ebx, 1
+.grab:
+    mov [aw_offset], ebx
 .scrolling:
     mov byte [cu_kind], 1
-    cmp byte [aw_scroll], 1
-    jne .horizontal_set
-    mov eax, [m_y]
-    sub eax, [edi+4]
-    sub eax, 82
-    mov ecx, [edi+12]
-    sub ecx, 104
-    mov ebx, 520
-    sub ebx, ecx
-    jmp .set_pan
-.horizontal_set:
-    mov eax, [m_x]
-    sub eax, [edi]
-    sub eax, 2
-    mov ecx, [edi+8]
-    sub ecx, 24
-    mov ebx, 800
-    sub ebx, ecx
-.set_pan:
+    call aw_scroll_params
+    call sblen
+    sub ecx, 4
+    sub ecx, eax
+    sub ebx, [aw_offset]
+    sub ebx, 2
     xor edx, edx
-    cmp eax, edx
-    cmovl eax, edx
-    cmp eax, ecx
-    cmovg eax, ecx
-    imul eax, ebx
+    cmp ebx, edx
+    cmovl ebx, edx
+    cmp ebx, ecx
+    cmovg ebx, ecx
+    sub edi, esi
+    mov eax, ebx
+    imul eax, edi
     xor edx, edx
+    test ecx, ecx
+    jz .set_pan
     div ecx
+.set_pan:
     cmp byte [aw_scroll], 1
     jne .store_x
     mov [aw_pany+ebp*4], eax
@@ -644,10 +793,9 @@ aw_mouse_event:
 .scroll_held:
     call redraw
     jmp .consume
-.scroll_done:
-    mov byte [aw_scroll], 0
-    jmp .consume
 .dragging:
+    cmp byte [aw_drag], 2
+    je .resizing
     mov byte [cu_kind], 9
     call aw_outline
     mov eax, [m_x]
@@ -682,6 +830,45 @@ aw_mouse_event:
     mov [edi], eax
     mov eax, [aw_newy]
     mov [edi+4], eax
+    call redraw
+    jmp .consume
+.resizing:
+    mov byte [cu_kind], 11
+    call aw_outline
+    mov eax, [m_x]
+    sub eax, [edi]
+    add eax, [aw_grabx]
+    mov ecx, 480
+    cmp eax, ecx
+    cmovl eax, ecx
+    mov ecx, 800
+    sub ecx, [edi]
+    cmp eax, ecx
+    cmovg eax, ecx
+    and eax, -2
+    mov [aw_neww], eax
+    mov eax, [m_y]
+    sub eax, [edi+4]
+    add eax, [aw_graby]
+    mov ecx, 320
+    cmp eax, ecx
+    cmovl eax, ecx
+    mov ecx, 600
+    sub ecx, [edi+4]
+    cmp eax, ecx
+    cmovg eax, ecx
+    and eax, -2
+    mov [aw_newh], eax
+    test byte [m_btn], 1
+    jz .resize_done
+    call aw_outline
+    jmp .consume
+.resize_done:
+    mov byte [aw_drag], 0
+    mov eax, [aw_neww]
+    mov [edi+8], eax
+    mov eax, [aw_newh]
+    mov [edi+12], eax
     call redraw
     jmp .consume
 .outside:
@@ -721,6 +908,31 @@ aw_mouse_event:
     clc
     ret
 
+aw_scroll_pan dd 0
+; Relative physical pointer, visible/total lengths and current content offset.
+aw_scroll_params:
+    mov edi, [aw_geom]
+    cmp byte [aw_scroll], 1
+    jne .horizontal
+    mov ebx, [m_y]
+    sub ebx, [edi+4]
+    sub ebx, 82
+    mov ecx, [aw_vh+ebp*4]
+    mov esi, ecx
+    mov edi, [aw_ch+ebp*4]
+    mov eax, [aw_pany+ebp*4]
+    jmp .done
+.horizontal:
+    mov ebx, [m_x]
+    sub ebx, [edi]
+    sub ebx, 2
+    mov ecx, [aw_vw+ebp*4]
+    mov esi, ecx
+    mov edi, [aw_cw+ebp*4]
+    mov eax, [aw_panx+ebp*4]
+.done:mov [aw_scroll_pan], eax
+    ret
+
 aw_outline:
     pushad
     call frame_begin
@@ -731,23 +943,23 @@ aw_outline:
     mov [r_x], eax
     mov eax, [aw_newy]
     mov [r_y], eax
-    mov eax, [edi+8]
+    mov eax, [aw_neww]
     mov [r_w], eax
     mov dword [r_h], 2
     call fill_rect
-    mov eax, [edi+12]
+    mov eax, [aw_newh]
     sub eax, 2
     add [r_y], eax
     call fill_rect
     mov eax, [aw_newy]
     add eax, 2
     mov [r_y], eax
-    mov eax, [edi+12]
+    mov eax, [aw_newh]
     sub eax, 4
     mov [r_h], eax
     mov dword [r_w], 2
     call fill_rect
-    mov eax, [edi+8]
+    mov eax, [aw_neww]
     sub eax, 2
     add [r_x], eax
     call fill_rect

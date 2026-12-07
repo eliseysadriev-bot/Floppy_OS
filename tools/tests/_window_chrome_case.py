@@ -9,6 +9,9 @@ def geom(i):
 try:
     time.sleep(4);key('ret',12);d=Debug();d.put('ui_ru',0,1);d.put('kb_ru',0,1);d.call('text_open');d.resume()
     for c in 'keep':key(c)
+    d=Debug();model=b'keep'+bytes(45)+(b'X'*48+b'\0')*29+bytes(49*70)
+    for i in range(0,len(model),512):d.write(0x180000+i,model[i:i+512])
+    d.call('redraw');d.resume()
     click(748,18);d=Debug();assert d.get('aw_mode')==4;d.resume()
     x,y,w,h=geom(2)
     move(x+w-48,y+18);down();move(x+200,y+100);up()
@@ -18,7 +21,7 @@ try:
     x2,y2,w2,h2=geom(2);assert (x2,y2)!=(x,y)
     move(x2+w-12,y2+300);down();move(790,590)
     assert readstate('cu_kind',1)==1;up()
-    d=Debug();assert 0<d.read(sym['aw_pany']+8,4)[0]<=56;assert d.read(0x180000,5)==b'keep\0';d.resume()
+    d=Debug();assert int.from_bytes(d.read(sym['aw_pany']+8,4),'little')>0;assert d.read(0x180000,5)==b'keep\0';d.resume()
     move(x2+w-80,y2+h-12);down();move(790,590);up()
     d=Debug();assert d.read(sym['aw_panx']+8,4)[0]>0;assert d.get('aw_ctx',1)==0;d.resume()
     shot('text-dragged-and-scrolled')

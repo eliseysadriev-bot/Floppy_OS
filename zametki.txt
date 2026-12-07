@@ -3096,3 +3096,12 @@ scrollbar pointer capture, cache reconstruction, Russian picker, PCF errors,
 and wallpaper persistence after a cold reboot. An actual hibernation cycle
 also restores the hidden text editor and an unsaved Paint canvas. The Back
 button remains anchored to the visible right edge of a normal FloFile window.
+
+
+2026-12-07: Window feedback implemented.
+- Normal full-app windows start at 640x480, visibly smaller than fullscreen.
+- Use the native blue-track, white-thumb scrollbars only on overflowing axes.
+- Fitting text/file content leaves no extra viewport bars around white space.
+- Add the native black bottom-right resize square, outline capture and Escape.
+- Preserve the selected normal size across maximize/restore and all app data.
+- Test wallpaper screenshots are fixtures, not a new default desktop background.

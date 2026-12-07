@@ -389,3 +389,11 @@ Wallpaper uses existing PCF drawings, both agreed selection routes and a
 stretched desktop image. No new runtime image format or scripting dependency
 was introduced. Dictionary slices use existing module padding to keep all
 boot and module layout contracts intact while freeing kernel code space.
+
+
+2026-12-07: Reuse the native scrollbar and resize-square conventions.
+The author rejected always-present bars and the nearly-fullscreen default frame.
+Use a 640x480 normal window and independent overflow checks. Preserve native
+font and canvas pixels. Resize through a captured outline, committing geometry
+only on release; this follows ordinary-window interaction and avoids repeatedly
+repainting the document during sizing. Test wallpaper colors remain test data.
