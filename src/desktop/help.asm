@@ -182,7 +182,9 @@ hp_win:
     ret
 
 ; Мышь над кнопкой Help или над открытой панелью? CF = 1: да, al = 197. Остальные регистры целы
+hp_button_hover db 0
 raw_hp_hit:
+    mov byte [hp_button_hover], 0
     push ebx
     push ecx
     push edx
@@ -205,7 +207,9 @@ raw_hp_hit:
     cmp edi, 42
     jb .pn
     cmp edi, 76
-    jbe .yes
+    ja .pn
+    mov byte [hp_button_hover], 1
+    jmp .yes
 .pn:cmp [hp_on], bl
     jne .no
     cmp esi, 4

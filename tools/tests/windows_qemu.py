@@ -28,7 +28,7 @@ try:
     for n in images:shutil.copyfile(root/n,stage/n)
     for name,source in modules.items():
         subprocess.run([nasm,'-f','bin','src/'+source,'-o',name+'.bin','-l',name+'.lst'],cwd=stage,check=True)
-    for case,args in [('_wallpaper_case.py',[]),('_wallpaper_case.py',['--resume']),('_app_windows_case.py',[]),('_window_chrome_case.py',[]),('_native_scroll_case.py',[]),('_window_fit_case.py',[]),('_hibernate_windows_case.py',[]),('_hibernate_windows_case.py',['--keep-hibernate'])]:
+    for case,args in [('_wallpaper_case.py',[]),('_wallpaper_case.py',['--resume']),('_app_windows_case.py',[]),('_window_chrome_case.py',[]),('_native_scroll_case.py',[]),('_window_fit_case.py',[]),('_window_focus_case.py',[]),('_window_focus_case.py',['--window-reboot']),('_window_memory_case.py',[]),('_hibernate_windows_case.py',[]),('_hibernate_windows_case.py',['--keep-hibernate'])]:
         subprocess.run([sys.executable,str(Path(__file__).with_name(case)),*args],cwd=stage,env=dict(os.environ,FLOPPY_TEST_QEMU=qemu),check=True,timeout=300)
 finally:
     for n in images+['calendarsys.bin']:(stage/n).unlink(missing_ok=True)

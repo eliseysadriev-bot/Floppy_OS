@@ -3044,6 +3044,8 @@ hit:
     push edi
     mov byte [t_own], 0
     mov byte [fz_hown], 0
+    mov byte [aw_hover], 0
+    mov byte [hp_button_hover], 0
     xor al, al
     cmp byte [d2_files], 0
     je .no_file_question
@@ -3247,7 +3249,9 @@ hit:
     je .np0
     call paint_hit
     jmp .ret
-.np0:cmp byte [d2_calc], 0              ; калькулятор рисуется поверх FloText и FloFile: сначала смотрим его
+.np0:cmp byte [aw_hover], 0
+    jne .nd0
+    cmp byte [d2_calc], 0              ; калькулятор рисуется поверх FloText и FloFile: сначала смотрим его
     je .nd0
     bt dword [z_fz_hidden_mask], 7      ; hidden calculator may not intercept fullscreen clicks
     jc .nd0
@@ -3565,8 +3569,8 @@ mouse_event:
     je .move_hover
     cmp al, 197                         ; Help shares this ID with the properties title.
     jne .not_help_cursor
-    cmp dword [m_y], 80
-    jae .move_hover
+    cmp byte [hp_button_hover], 0
+    je .move_hover
     mov byte [cu_kind], 1
     jmp .nk
 .not_help_cursor:
@@ -4987,7 +4991,7 @@ mouse_event:
     jne .r
     cmp byte [d2_main], 0               ; Floppy: restore Main if behind another window
     je .op
-    cmp byte [fz_ord + 8], 6
+    cmp byte [fz_ord + FZ_COUNT-1], 6
     je .close_main
     mov dl, 6
     call fz_front

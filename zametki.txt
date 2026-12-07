@@ -3105,3 +3105,13 @@ button remains anchored to the visible right edge of a normal FloFile window.
 - Add the native black bottom-right resize square, outline capture and Escape.
 - Preserve the selected normal size across maximize/restore and all app data.
 - Test wallpaper screenshots are fixtures, not a new default desktop background.
+
+
+2026-12-07: Window follow-up implemented.
+- Raise a program over ordinary windows by clicking its exposed title.
+- Ordinary windows and programs share one stack and matching hit/focus order.
+- Use the native diagonal pointer over the app resize square and hand over Help.
+- Remember normal size and window/fullscreen mode across close/reopen and reboot.
+- Skip retained-surface work on idle FloFile mouse movement.
+- Add FloCalc minimize without losing its calculation; enlarge its fullscreen keys.
+- Keep modal questions/file dialogs above the ordinary stack.

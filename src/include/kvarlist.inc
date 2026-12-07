@@ -95,3 +95,7 @@ KVD wallpaper_api, wp_apply
 
 ; Logical header width of the current native app view (append-only).
 KVD native_client_w, 800
+
+; FloCalc title minimize state and native fullscreen keypad layout.
+KVB calc_minimized, 0
+KVD calc_scale_api, calc_scale_grid

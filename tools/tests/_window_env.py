@@ -119,6 +119,8 @@ with Path('pm.img').open('r+b') as f:
     f.write(core);f.seek(483*512);f.write(calendar[23552:38400])
     if '--resume' not in sys.argv:
         f.seek(482*512);f.write(b'SETG'+bytes([0,0,2,1,1,0,0,1,68,0,0])+b'PKG1'+bytes(493))
+    if '--keep-window-prefs' not in sys.argv:
+        f.seek(482*512+64);f.write(bytes(88))
     if '--keep-hibernate' not in sys.argv:
         f.seek(64*1024*1024+512);f.write(bytes(512))
 with socket.socket() as sock:sock.bind(('127.0.0.1',0));port=sock.getsockname()[1]

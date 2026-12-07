@@ -43,6 +43,22 @@ ws_draw:
     test eax, eax
     jnz .done
 .visible:
+    cmp edx, 7
+    jne .square_only
+    mov eax, [calc_x0]
+    add eax, [calc_w]
+    sub eax, 88
+    mov ebx, [calc_y0]
+    add ebx, 8
+    xor edi, edi
+    cmp byte [mn_pr], 12
+    jne .min_draw
+    cmp byte [mn_ov], 12
+    jne .min_draw
+    inc edi
+.min_draw:
+    call mn_btn
+.square_only:
     mov esi, [ws_geom+edx*4]
     mov eax, [esi]
     add eax, [esi+8]
@@ -121,5 +137,52 @@ ws_hit:
     add dl, 0x90
     mov [mn_ov], dl
 .done:
+    popad
+    ret
+
+; Fullscreen FloCalc keypad. ESI=immutable 18-record table; output stays in RAM.
+calc_scale_grid:
+    pushad
+    mov edi, 0x2E4000
+    mov ebp, 18
+.record:
+    movzx eax, word [esi]
+    sub eax, 16
+    imul eax, 192
+    xor edx, edx
+    mov ecx, 84
+    div ecx
+    add eax, 16
+    mov [edi], ax
+    movzx eax, word [esi+2]
+    sub eax, 164
+    imul eax, 84
+    xor edx, edx
+    mov ecx, 56
+    div ecx
+    add eax, 164
+    mov [edi+2], ax
+    movzx eax, word [esi+4]
+    add eax, 8
+    imul eax, 192
+    xor edx, edx
+    mov ecx, 84
+    div ecx
+    sub eax, 8
+    mov [edi+4], ax
+    movzx eax, word [esi+6]
+    add eax, 8
+    imul eax, 84
+    xor edx, edx
+    mov ecx, 56
+    div ecx
+    sub eax, 8
+    mov [edi+6], ax
+    mov ax, [esi+8]
+    mov [edi+8], ax
+    add esi, 10
+    add edi, 10
+    dec ebp
+    jnz .record
     popad
     ret

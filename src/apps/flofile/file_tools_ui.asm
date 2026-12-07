@@ -1326,7 +1326,7 @@ fx_erase_selection:
 
 fx_menu db 0
 fx_focus db 0
-fx_drag db 0
+; fx_drag uses the fixed append-only module header byte.
 fx_car db 0
 fx_anchor db 0
 fx_from db 0

@@ -2,7 +2,7 @@
 ; Коды окон: 0 Main, 1 About, 2 Settings, 3 Clock, 4 Terminal, 5 Disks, 6 FloText, 7 FloFile, 8 FloPaint, 9 FloItge, 10 FloBoil
 ; Значения mn_ov: код + 1 - минус окна, 0x41 + k - строка k списка, 0x80 - стрелка
 
-mn_fl   dd d2_main, d2_ab, d2_st, d2_ck, d2_tr, d2_dk, d2_text, d2_files, d2_paint, d2_itge, d2_boil
+mn_fl   dd d2_main, d2_ab, d2_st, d2_ck, d2_tr, d2_dk, d2_text, d2_files, d2_paint, d2_itge, d2_boil, d2_calc
 mn_rp   dd mx0, ab_x, st_x, ck_x, tr_x, dk_x
 mn_app  db 2, 1, 3, 5, 4
 
@@ -237,6 +237,23 @@ mn_find:
     mov byte [mn_ov], 0x81
     jmp .out
 .windows:
+    cmp byte [fz_hown], 7
+    jne .not_calc_min
+    mov eax, [m_x]
+    sub eax, [calc_x0]
+    mov ecx, [calc_w]
+    sub ecx, 88
+    sub eax, ecx
+    cmp eax, 24
+    jae .not_calc_min
+    mov eax, [m_y]
+    sub eax, [calc_y0]
+    sub eax, 8
+    cmp eax, 22
+    jae .not_calc_min
+    mov byte [mn_ov], 12
+    jmp .out
+.not_calc_min:
     mov dl, [fz_hown]
     test dl, dl
     jz .ordinary_windows
@@ -289,7 +306,13 @@ mn_do:
     test edx, edx
     jnz .nm
     mov byte [mz_top], 0
-.nm:cmp edx, 6
+.nm:cmp edx, 11
+    jne .not_calc
+    mov byte [calc_minimized], 1
+    mov byte [calc_foc], 0
+    jmp .r
+.not_calc:
+    cmp edx, 6
     jb .r
     movzx eax, byte [mn_app + edx - 6]
     call z_restore
@@ -301,6 +324,14 @@ mn_restore:
     pushad
     btr dword [mn_mask], edx
     mov esi, [mn_fl + edx * 4]
+    cmp edx, 11
+    jne .not_calc
+    mov byte [calc_minimized], 0
+    mov byte [esi], 1
+    mov dl, 7
+    call fz_top
+    jmp .r
+.not_calc:
     cmp edx, 6
     jae .p
     mov byte [esi], 1
@@ -357,7 +388,7 @@ mn_release:
 .minimize:
     cmp al, 1
     jb .done
-    cmp al, 11
+    cmp al, 12
     ja .done
     dec eax
     mov edx, eax

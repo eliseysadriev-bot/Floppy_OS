@@ -31,6 +31,12 @@ z_hide_others:
     cmp ebx, 6
     jb .l
     mov byte [calc_foc], 0              ; клавиши - новому приложению
+    bt dword [aw_mode], ebp
+    jnc .full_layer
+    mov dword [z_fz_hidden_mask], 0
+    lea edx, [ebp+9]
+    call fz_top
+.full_layer:
     popad
     ret
 

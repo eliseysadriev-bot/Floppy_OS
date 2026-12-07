@@ -562,3 +562,45 @@ tools/tests/_window_fit_case.py covers fitting and overflowing text, conditional
 bars, resize smaller/larger, Escape, maximum-size restore and document bytes.
 The full window test runner includes it; existing chrome/native-scroll tests
 now use content that actually overflows and the current viewport geometry.
+
+
+20. Shared app/window stacking, retained size and pointer routing (2026-12-07)
+
+fz_ord is now one 14-entry bottom-to-top stack. Native window IDs 1..9 keep
+their existing meaning; 10..14 refer to app IDs 1..5 plus nine. fz_draw, fz_hit,
+fz_active, fz_exit_top and clock occlusion all walk the same list. App entries
+are checked by aw_layer_visible before native-table indexing: remembered closed
+or minimized programs never become ghost windows. Fullscreen programs retain
+the previous covering rules and modal dialogs remain above ordinary windows.
+Exposed app titles raise/focus the app; another exposed ordinary window can
+raise back above it. Cached inactive app chrome uses the same title controls.
+
+aw_mode is now a launch preference, not an open/closed flag. Closing discards
+its surface validity, while model flags and z_stk still own the live session.
+SETG bytes 64..151 store AWN1, five mode bits and five normal-frame rectangles.
+aw_load validates all bounds and the same RAM threshold as aw_toggle before
+restoring modes. Toggle and committed resize save the existing settings sector;
+native fullscreen module addresses and user filesystem data are unaffected.
+
+The resize-square pointer is native diagonal kind 3, not vertical kind 11.
+hp_button_hover records a logical Help-button hit before coordinates are
+unmapped, so cursor selection no longer assumes a physical screen y below 80.
+FloFile's fx_drag is now the append-only fixed header byte FV+48. Its motion
+wrapper returns immediately when no query-field selection is being dragged.
+Idle pointer movement therefore does not copy, scan or composite a retained
+800x600 app view. Active selection keeps its mapped drawing wrapper.
+
+FloCalc has a native title minus at x+w-88, shared minimize index 11 and
+calc_minimized state. Reopening it restores the live calculation rather than
+clearing it. The square and X keep their native spacing. At 800x600 the existing
+18-key table expands into 0x2E4000..0x2E40B4 using calc_scale_api, outside the
+image and after the wallpaper x map. Both drawing and hit testing use the
+expanded table; labels and arithmetic remain unchanged. Other window sizes
+keep the existing keypad and scrollbar layout. The 8-sector module still fits.
+
+_window_focus_case.py checks mutual raise order, drag, Help/resize cursors,
+close/reopen, a real cold reboot, expanded-key arithmetic, minimize/restore
+and an idle-pointer scratch sentinel. _window_memory_case.py checks empty
+focus traversal, invalid persisted geometry and the low-memory fallback.
+The shared test helper clears only window preferences between independent
+cases; the dedicated cold-reboot case explicitly retains them.

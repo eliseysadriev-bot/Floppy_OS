@@ -397,3 +397,14 @@ Use a 640x480 normal window and independent overflow checks. Preserve native
 font and canvas pixels. Resize through a captured outline, committing geometry
 only on release; this follows ordinary-window interaction and avoids repeatedly
 repainting the document during sizing. Test wallpaper colors remain test data.
+
+
+2026-12-07: One stacking order and explicit preference ownership.
+The author asked for programs to rise above ordinary windows by their titles.
+Use the existing native order list for both classes instead of a permanently
+upper native-window layer. Separate saved frame preferences from live app flags
+and disposable render caches. Persist bounded rectangles in the existing SETG
+sector. A logical Help hit carries cursor meaning across coordinate conversion.
+Idle motion must not allocate a drawing context. FloCalc reuses its arithmetic
+and native button renderer while fullscreen geometry changes drawing and hits
+together; the enlarged table is generated in guest RAM, not by a host script.

@@ -14,7 +14,7 @@ try:
     assert (w,h)==(640,480),(x,y,w,h)
     assert bars(2)==0,('Empty editor bars',bars(2))
     shot('empty-text-no-bars')
-    move(x+w-10,y+h-10);assert readstate('cu_kind',1)==11
+    move(x+w-10,y+h-10);assert readstate('cu_kind',1)==3
     down();move(x+520-10,y+360-10);up()
     assert getgeom(2)==(x,y,520,360),getgeom(2)
     assert bars(2)==0

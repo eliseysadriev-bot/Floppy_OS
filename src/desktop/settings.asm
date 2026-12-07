@@ -59,6 +59,7 @@ st_save:
     mov ecx, 4
     rep movsd
     pop edi
+    call aw_save
     mov eax, ST_SECT
     mov dl, [sys_dsk]
     mov ebx, IST_DIR
@@ -84,6 +85,7 @@ st_load:
     mov esi, IST_DIR
     cmp dword [esi], 'SETG'
     jne .r
+    call aw_load
     cmp dword [esi + 32], 'WALL'
     jne .no_wallpaper
     cmp byte [esi + 36], 1
@@ -1144,9 +1146,19 @@ sync_editor_palette:
     mov al, [d2_paint]
     or al, [d2_itge]
     or al, [wp_active]
-    test dword [aw_mode], (1<<3)|(1<<5)
-    jz .no_windowed_palette
+    push eax
+    mov eax, 3
+    call aw_layer_visible
+    jc .windowed_palette
+    mov eax, 5
+    call aw_layer_visible
+    jnc .no_windowed_palette_pop
+.windowed_palette:
+    pop eax
     or al, 1
+    jmp .no_windowed_palette
+.no_windowed_palette_pop:
+    pop eax
 .no_windowed_palette:
     cmp al, [editor_palette_active]
     je .done

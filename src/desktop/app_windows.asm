@@ -3,6 +3,7 @@
 AW_BASE equ 0x2000000
 AW_BYTES equ 800*600
 AW_BACK equ AW_BASE+5*AW_BYTES
+aw_hover db 0
 aw_mode dd 0
 aw_valid dd 0
 aw_ctx db 0
@@ -485,10 +486,15 @@ aw_toggle:
     btc dword [aw_mode], eax
     jc .full
     mov dword [z_fz_hidden_mask], 0
+    add al, 9
+    mov dl, al
+    call fz_top
     jmp .done
 .full:
     mov dword [z_fz_hidden_mask], 0x3FE
-.done:popad
+.done:
+    call st_save
+    popad
     ret
 
 aw_geom dd 0
@@ -597,7 +603,6 @@ aw_on_close:
     movzx ecx, byte [aw_min+eax]
     bt dword [mn_mask], ecx
     jc .done
-    btr dword [aw_mode], eax
     btr dword [aw_valid], eax
 .done:popad
     ret
@@ -631,6 +636,39 @@ aw_mouse_event:
     cmp byte [fx_modal], 0
     jne .pass
 .no_file_modal:
+    cmp byte [aw_drag], 0
+    jne .own_capture
+    cmp byte [aw_scroll], 0
+    jne .own_capture
+    movzx ebp, byte [aw_hover]
+    test ebp, ebp
+    jz .pass
+    call hp_id
+    movzx eax, al
+    cmp eax, ebp
+    jne .other_app
+    test byte [m_btn], 1
+    jz .own_capture
+    cmp byte [btn_old], 0
+    jne .own_capture
+    lea edx, [ebp+9]
+    call fz_top
+    call redraw
+    jmp .own_capture
+.other_app:
+    mov byte [cu_kind], 0
+    test byte [m_btn], 1
+    jz .consume
+    cmp byte [btn_old], 0
+    jne .consume
+    mov eax, ebp
+    call aw_focus
+    call redraw
+    call hit
+    mov [t_id], al
+    call mn_find
+    jmp .own_capture
+.own_capture:
     call aw_is_window
     jnc .pass
     mov ebp, eax
@@ -682,7 +720,7 @@ aw_mouse_event:
     sub eax, 18
     cmp ebx, eax
     jb .not_grip
-    mov byte [cu_kind], 11
+    mov byte [cu_kind], 3
     test byte [m_btn], 1
     jz .consume
     mov eax, [edi]
@@ -833,7 +871,7 @@ aw_mouse_event:
     call redraw
     jmp .consume
 .resizing:
-    mov byte [cu_kind], 11
+    mov byte [cu_kind], 3
     call aw_outline
     mov eax, [m_x]
     sub eax, [edi]
@@ -869,6 +907,7 @@ aw_mouse_event:
     mov [edi+8], eax
     mov eax, [aw_newh]
     mov [edi+12], eax
+    call st_save
     call redraw
     jmp .consume
 .outside:
@@ -1195,10 +1234,112 @@ AW_HIT files_hit, 1, raw_files_hit
 AW_WRAP files_press, 1, raw_files_press
 AW_WRAP files_key, 1, raw_files_key
 AW_WRAP files_rclick, 1, raw_files_rclick
-AW_WRAP files_tools_motion, 1, raw_files_tools_motion
+files_tools_motion:
+    cmp byte [fx_drag], 0
+    jne aw_files_motion
+    clc
+    ret
+AW_WRAP aw_files_motion, 1, raw_files_tools_motion
 AW_WRAP boil_draw, 4, raw_boil_draw
 AW_HIT boil_hit, 4, raw_boil_hit
 AW_WRAP boil_press, 4, raw_boil_press
 AW_WRAP boil_key, 4, raw_boil_key
 AW_WRAP hp_draw, 0, raw_hp_draw
 AW_HIT hp_hit, 0, raw_hp_hit
+
+; EAX=app ID. Only live, unminimized windowed sessions join the native stack.
+aw_layer_visible:
+    pushad
+    mov ebp, eax
+    call hp_id
+    movzx eax, al
+    test eax, eax
+    jz .no
+    bt dword [aw_mode], eax
+    jnc .no
+    bt dword [aw_mode], ebp
+    jnc .no
+    movzx ecx, byte [aw_min+ebp]
+    bt dword [mn_mask], ecx
+    jc .no
+    mov esi, [z_flags+ebp*4]
+    cmp byte [esi], 0
+    jne .yes
+    mov eax, ebp
+    call z_has
+    jnc .no
+.yes:popad
+    stc
+    ret
+.no:popad
+    clc
+    ret
+
+aw_focus:
+    pushad
+    mov ebp, eax
+    call z_hide_others
+    mov esi, [z_flags+ebp*4]
+    mov byte [esi], 1
+    mov dword [z_fz_hidden_mask], 0
+    lea edx, [ebp+9]
+    call fz_top
+    popad
+    ret
+
+; SETG 64..151: independent normal-frame geometry and mode preferences.
+aw_save:
+    pushad
+    mov dword [edi+64], 'AWN1'
+    mov eax, [aw_mode]
+    and eax, 0x3E
+    mov [edi+68], eax
+    add edi, 72
+    mov esi, aw_rect+16
+    mov ecx, 20
+    rep movsd
+    popad
+    ret
+
+aw_load:
+    pushad
+    cmp dword [esi+64], 'AWN1'
+    jne .done
+    mov eax, [esi+68]
+    test eax, ~0x3E
+    jnz .done
+    lea edi, [esi+72]
+    mov ecx, 5
+.validate:
+    mov eax, [edi+8]
+    cmp eax, 480
+    jb .done
+    cmp eax, 800
+    ja .done
+    add eax, [edi]
+    jc .done
+    cmp eax, 800
+    ja .done
+    mov eax, [edi+12]
+    cmp eax, 320
+    jb .done
+    cmp eax, 600
+    ja .done
+    add eax, [edi+4]
+    jc .done
+    cmp eax, 600
+    ja .done
+    add edi, 16
+    loop .validate
+    mov eax, [esi+68]
+    cmp word [BOOT_EXT_KB], 36*1024
+    jae .memory_ready
+    xor eax, eax                       ; same RAM requirement as aw_toggle
+.memory_ready:
+    mov [aw_mode], eax
+    add esi, 72
+    mov edi, aw_rect+16
+    mov ecx, 20
+    rep movsd
+.done:popad
+    ret

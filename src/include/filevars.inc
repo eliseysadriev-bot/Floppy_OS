@@ -18,3 +18,5 @@ fx_list_h equ FV+36
 fx_step equ FV+40
 
 fx_modal equ FV+44
+
+fx_drag equ FV+48 ; shared idle-motion guard, append-only module header

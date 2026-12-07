@@ -18,6 +18,14 @@ calc_open:
     call fz_open_window
     jmp redraw
 .new:
+    cmp byte [calc_minimized], 0
+    je .fresh
+    mov byte [calc_minimized], 0
+    mov byte [d2_calc], 1
+    mov dl, 7
+    call fz_open_window
+    jmp redraw
+.fresh:
     call wait_start
     mov dword [csx], 0
     mov dword [csy], 0
@@ -35,7 +43,8 @@ calc_exit:
     cmp byte [hp_on], 6
     jne .nh
     mov byte [hp_on], 0
-.nh:mov byte [d2_calc], 0
+.nh:mov byte [calc_minimized], 0
+    mov byte [d2_calc], 0
     mov byte [calc_foc], 0
     mov byte [calc_menu], 0
     mov byte [calc_pr], 0xFF
@@ -236,8 +245,25 @@ calc_draw:
     ret
 
 ; Размеры видимой части и полосок, прокрутка не дальше конца
+calc_table dd calc_tab
 calc_layout:
     pushad
+    mov dword [calc_table], calc_tab
+    cmp dword [calc_w], 800
+    jne .ordinary
+    cmp dword [calc_h], 600
+    jne .ordinary
+    mov esi, calc_tab
+    call [calc_scale_api]
+    mov dword [calc_table], 0x2E4000
+    mov dword [cvw], 796
+    mov dword [cvh], 518
+    mov word [cvb], 0
+    mov dword [csx], 0
+    mov dword [csy], 0
+    popad
+    ret
+.ordinary:
     mov eax, [calc_w]
     sub eax, 4
     mov [cvw], eax
@@ -304,7 +330,7 @@ calc_btn:
     pushad
     call calc_org
     imul ebx, 10
-    add ebx, calc_tab
+    add ebx, [calc_table]
     movzx eax, word [ebx]
     movzx ecx, word [ebx + 4]
     movzx edx, word [ebx + 6]
@@ -485,7 +511,7 @@ calc_hit:
     mov ecx, edi
     add ecx, [csy]
     xor ebp, ebp
-    mov ebx, calc_tab
+    mov ebx, [calc_table]
 .cl:movzx eax, word [ebx]
     cmp edx, eax
     jb .cn
@@ -504,7 +530,7 @@ calc_hit:
     ret
 .cn:add ebx, 10
     inc ebp
-    cmp ebx, calc_tab_end
+    cmp ebp, CALC_N
     jb .cl
 .z: xor al, al
     ret
