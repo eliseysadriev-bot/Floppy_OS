@@ -52,6 +52,7 @@ hb_modules:
     dd 0x3C000, 12 * 512
     dd 0x48000, 64 * 512
     dd 0x50000, 16 * 512
+    dd dlg_key, dlg_keys_end - dlg_key
 hb_modules_end:
 
 ; EAX = ATA sector count, EBX = physical disk. Only provisioned images

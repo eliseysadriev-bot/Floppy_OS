@@ -450,3 +450,22 @@ Update this map when changing boot layout, API/state offsets, memory owners,
 filesystem contracts, module wiring or window lifecycle. Record the reason
 for a design decision in architectural_solutions.txt and dated requirements
 or findings in zametki.txt; this file is the current implementation map.
+
+
+16. Open/Save to modal lifecycle (2026-12-07)
+
+src/desktop/dialog.asm owns dl_min for the parent modal; its restore badge
+uses the native title latch codes 213/214/215. Replace? uses the same codes
+only inside its existing child-confirmation scope. Minimizing never clears
+d2_dlg, so modal input routing remains active and cannot reach an editor
+behind it. Name, directory and geometry remain intact. Hidden parent dialogs
+ignore Enter and text edits; Escape and Ctrl+E can cancel them.
+
+Open folder rows use the existing selection/tick latch for a double click;
+Save to folder rows retain single-click navigation. dlg_folder_open shares
+the actual FSM3/legacy directory transition with the Open/Enter action.
+src/desktop/dialog_keys.asm holds dlg_key in unused fixed kernel tail space,
+after the boot-menu and title helpers. hibernate.asm fingerprints this range
+explicitly. Kernel size stays 256 sectors and the boot-menu offset is fixed.
+tools/tests/dialog_qemu.py checks mouse release/cancellation and state on
+disposable images, then removes those images while retaining PNG evidence.

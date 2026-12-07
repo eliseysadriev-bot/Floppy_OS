@@ -3812,6 +3812,8 @@ mouse_event:
     je .native_replace_check
     cmp al, 214
     je .native_replace_check
+    cmp al, 215
+    je .native_replace_check
     cmp al, 207
     je .native_name_check
     cmp al, 208
@@ -3848,7 +3850,7 @@ mouse_event:
     jne .native_down
     jmp .other_down
 .native_replace_check:
-    cmp byte [d2_conf], 0
+    cmp byte [d2_dlg], 0
     jne .native_down
     jmp .other_down
 .native_name_check:
@@ -4720,6 +4722,8 @@ mouse_event:
     cmp al, 213
     je .native_dlg
     cmp al, 214
+    je .native_dlg
+    cmp al, 215
     je .native_dlg
     cmp al, 207
     je .native_nm
@@ -5875,5 +5879,6 @@ fat12_geometry:
 %include "src/boot/bootmenu.asm"
 %include "src/desktop/program_title.asm"
 %include "src/kernel/keyboard_layout.asm"
+%include "src/desktop/dialog_keys.asm"
 times 256 * 512 - ($ - $$) db 0
 

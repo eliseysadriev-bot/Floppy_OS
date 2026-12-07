@@ -3050,3 +3050,24 @@ Include all six mouse exercises: hover, click, double click, right-click menu,
 drag and wheel/scrollbar. Keyboard: input/edit keys, Ctrl+Tab, selection and
 copy/paste; arrow-key lessons were not selected for the initial tutorial.
 Explanations precede their tasks. Final artwork/layout still needs review.
+
+2026-12-07: Native Open and Save to title controls.
+Both parent dialogs now have the native minus and X with held feedback and
+release-inside activation. Minimizing keeps the name, selection, directory
+and geometry; a restore badge reopens the same modal. Hidden dialogs ignore
+Enter and text input. Escape and Ctrl+E retain their cancellation routes.
+Open: one click selects a folder; a quick second click enters it. Enter or
+the Open button also enters the selected folder. Save to retains its existing
+single-click folder navigation. These dialogs have no maximize button.
+dlg_key is assembled in existing fixed kernel tail padding and included in
+the hibernation module fingerprint; boot offsets and disk data are unchanged.
+QEMU: selection/double-click timing, held/released/cancelled title controls,
+minimize/restore state and Save to filename preservation.
+
+2026-12-07: Agreed window and wallpaper requirements (not implemented yet).
+FloText, FloPaint, FloFile and FloItge start fullscreen. The square switches
+between fullscreen and a normal window; preserve text size and make buttons
+slightly smaller in windowed mode. System, Open, Save to and error dialogs
+must not have a maximize button. Also support ordinary program windows.
+Wallpaper: select a FloPaint drawing through either Settings or the FloFile
+context menu and stretch it across the desktop. Keep the current OS style.

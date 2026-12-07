@@ -85,6 +85,7 @@ dlg_open_i:
 dlg_open_x:
     mov byte [dl_app], 3
 dlg_open_in:
+    mov byte [dl_min], 0
     mov byte [dlg_file_menu], 0
     call wait_start
     mov [d2_dlg], al
@@ -235,6 +236,7 @@ dlg_cancel:
     mov byte [dl_sel], 0xFF
     jmp dlg_draw
 .cl:mov byte [d2_dlg], 0
+    mov byte [dl_min], 0
     mov byte [d2_conf], 0
     mov byte [dl_conf_file_menu], 0
     mov byte [dl_conf_min], 0
@@ -243,6 +245,29 @@ dlg_cancel:
 
 dlg_draw:
     pushad
+    cmp byte [dl_min], 0
+    je .expanded
+    push dword [cw_x]
+    push dword [cw_y]
+    mov dword [cw_x], 0
+    mov dword [cw_y], 0
+    mov al, 215
+    call title_button_state
+    mov eax, 646
+    mov ebx, 396
+    mov ecx, 144
+    mov edx, 36
+    mov esi, s_open
+    cmp byte [d2_dlg], 2
+    je .mini_label
+    mov esi, s_saveto
+.mini_label:
+    call wbtn
+    pop dword [cw_y]
+    pop dword [cw_x]
+    popad
+    ret
+.expanded:
     mov eax, [qx0]
     mov [cw_x], eax
     mov eax, [qy0]
@@ -278,6 +303,22 @@ dlg_draw:
     mov [t_y], eax
     mov dword [r_c], C_BLACK
     call draw_big
+    mov al, 213
+    call title_button_state
+    mov eax, [cw_x]
+    add eax, [dlg_w]
+    sub eax, 60
+    mov ebx, [cw_y]
+    add ebx, 8
+    call mn_btn
+    mov al, 214
+    call title_button_state
+    mov eax, [cw_x]
+    add eax, [dlg_w]
+    sub eax, 32
+    mov ebx, [cw_y]
+    add ebx, 8
+    call xbtn
     xor ebp, ebp
 .d: xor edi, edi
     movzx eax, byte [dl_disk]
@@ -952,135 +993,24 @@ dlg_sel_move:
     jmp .r
 
 ; Клавиша в диалоге (al - символ)
-dlg_key:
-    pushad
-    cmp byte [drag], 0
-    je .not_dragging
-    cmp al, 27                         ; cancel only the active outline drag
-    jne .r                             ; do not edit/close while context is swapped
-    call outline
-    call swap_ctx
-    mov byte [drag], 0
-    mov byte [d_ctx], 0
-    mov byte [cu_kind], 0
-    call redraw
-    jmp .r
-.not_dragging:
-    cmp al, 5                           ; Ctrl+E = File > Exit on top modal
-    jne .not_ctrl_e
-    cmp byte [d2_conf], 0
-    je .cancel
-    call dlg_conf_no                     ; Replace? closes; Save/Open stays
-    jmp .r
-.not_ctrl_e:
-    cmp byte [d2_conf], 0
-    je .normal_key
-    cmp byte [dl_conf_min], 0
-    je .normal_key
-    cmp al, 27                        ; Escape cancels minimized Replace?
-    jne .r                           ; no hidden confirmation via Enter
-    call dlg_conf_no
-    jmp .r
-.normal_key:
-    cmp al, 27
-    je .cancel
-    cmp al, 13
-    je .ok
-    cmp byte [dl_fs3], 0
-    je .mode
-    cmp al, 14
-    je .next_page
-    cmp al, 16
-    je .prev_page
-.mode:
-    cmp byte [d2_dlg], 2                ; при открытии поля имени нет: остальные клавиши не нужны
-    jne .kk
-    cmp byte [dl_ren], 0
-    je .r
-    jmp .kk
-.next_page:
-    cmp byte [dl_fs3page], 31
-    jae .r
-    inc byte [dl_fs3page]
-    jmp .page
-.prev_page:
-    cmp byte [dl_fs3page], 0
-    je .r
-    dec byte [dl_fs3page]
-.page:
-    call dlg_newdir
-    jmp .r
-.kk:cmp al, 8
-    je .bs
-    cmp al, 1
-    je .all
-    cmp al, 3
-    je .copy
-    cmp al, 0x18
-    je .cut
-    cmp al, 0x16
-    je .paste
-    call dlg_char_ok
-    jc .r
-    call dlg_ins
-    jmp .upd
-.bs:
-    call dlg_sel_range
-    cmp al, ah
-    jne .del
-    cmp byte [dl_car], 0
-    je .r
-    dec byte [dl_car]
-.del:
-    call dlg_sel_range
-    cmp al, ah
-    je .d1
-    call dlg_sel_del
-    jmp .upd
-.d1:call dlg_del1
-    jmp .upd
-.all:
-    mov byte [dl_anc], 0
-    mov al, [dl_len]
-    mov [dl_car], al
-    jmp .upd
-.cut:
-    call dlg_copy
-    call dlg_sel_del
-    jmp .upd
-.copy:
-    call dlg_copy
-    jmp .r
-.paste:
-    xor ebx, ebx
-.pl:cmp ebx, [clip_len]
-    jae .upd
-    mov al, [clip_buf + ebx]
-    push ebx
-    call dlg_char_ok
-    jc .pn
-    call dlg_ins
-.pn:pop ebx
-    inc ebx
-    jmp .pl
-.upd:
-    cmp byte [d2_nm], 0                 ; то же поле ввода работает и в окне имени FloFile
-    jne .un
-    call dlg_name_draw
-    jmp .r
-.un:call nm_input
-    jmp .r
-.ok:call dlg_ok
-    jmp .r
-.cancel:
-    call dlg_cancel
-.r: popad
-    ret
-
 ; Кнопка Save / Open
 dlg_ok:
     cmp byte [dl_ren], 0
     jne dlg_rename_do
+    cmp byte [d2_dlg], 2
+    jne .file
+    movzx esi, byte [dl_sel]
+    cmp byte [dl_sel], 0xFF
+    je .file
+    movzx eax, byte [dl_cnt]
+    cmp esi, eax
+    jae .file
+    mov eax, esi
+    shl eax, 4
+    cmp byte [dl_names + eax + 15], 1
+    jne .file
+    jmp dlg_folder_open
+.file:
     pushad
     cmp byte [dl_len], 0
     je .r
@@ -1367,7 +1297,23 @@ dlg_hit:
     ret
 .conf_file_hit:
     ret
-.nc:cmp byte [dl_ctx], 0               ; открыто меню Rename / Delete
+.nc:
+    cmp byte [dl_min], 0
+    je .parent_visible
+    mov eax, [m_x]
+    cmp eax, 646
+    jb .conf_hit_none
+    cmp eax, 790
+    ja .conf_hit_none
+    mov eax, [m_y]
+    cmp eax, 396
+    jb .conf_hit_none
+    cmp eax, 432
+    ja .conf_hit_none
+    mov al, 215
+    ret
+.parent_visible:
+    cmp byte [dl_ctx], 0               ; открыто меню Rename / Delete
     je .nctx
     mov ecx, [dl_cx]
     mov eax, ecx
@@ -1388,6 +1334,12 @@ dlg_hit:
     jnz .file_hit
     mov ebx, [dlg_w]
     mov edx, [dlg_h]
+    lea ecx, [ebx - 60]
+    lea eax, [ebx - 36]
+    HITR ecx, eax, 8, 30, 213
+    lea ecx, [ebx - 32]
+    lea eax, [ebx - 8]
+    HITR ecx, eax, 8, 30, 214
     lea ecx, [ebx - 18]                 ; квадрат в правом нижнем углу
     lea eax, [edx - 18]
     HITR ecx, ebx, eax, edx, 170
@@ -1464,8 +1416,12 @@ dlg_press:
     cmp al, 213
     jne .not_min
     cmp byte [d2_conf], 0
-    je .r
+    je .min_parent
     mov byte [dl_conf_min], 1
+    jmp redraw
+.min_parent:
+    mov byte [dlg_file_menu], 0
+    mov byte [dl_min], 1
     jmp redraw
 .sys_file_toggle:
     cmp byte [d2_conf], 0
@@ -1483,10 +1439,21 @@ dlg_press:
     jmp dlg_cancel
 .not_min:
     cmp al, 214
-    je dlg_conf_no
+    jne .not_close
+    cmp byte [d2_conf], 0
+    jne dlg_conf_no
+    mov byte [dl_ctx], 0
+    mov byte [dl_ren], 0
+    jmp dlg_cancel
+.not_close:
     cmp al, 215
     jne .not_restore
+    cmp byte [d2_conf], 0
+    je .restore_parent
     mov byte [dl_conf_min], 0
+    jmp redraw
+.restore_parent:
+    mov byte [dl_min], 0
     jmp redraw
 .not_restore:
     cmp al, 58
@@ -1596,45 +1563,34 @@ dlg_press:
     add al, [dl_scr]
     cmp al, [dl_cnt]
     jae .r
+    ; One selection/timing latch applies to both files and folders in Open.
+    mov byte [dl_dbl], 0
+    cmp byte [d2_dlg], 2
+    jne .row_ready
+    cmp al, [dl_sel]
+    jne .select_row
+    mov edx, [ticks]
+    sub edx, [dl_ct]
+    cmp edx, 10
+    ja .select_row
+    mov byte [dl_dbl], 1
+.select_row:
+    mov [dl_sel], al
+    mov edx, [ticks]
+    mov [dl_ct], edx
+.row_ready:
     movzx esi, al
     shl esi, 4
     cmp byte [dl_names + esi + 15], 1
     jne .nfo
-    movzx ebx, byte [dl_dep]            ; папка: войти
-    cmp ebx, 4
-    jae .r
-    mov dl, [dl_par]
-    mov [dl_stk + ebx], dl
-    mov dx, [dl_fs3par]
-    mov [dl_fs3stk + ebx*2], dx
-    inc byte [dl_dep]
+    cmp byte [d2_dlg], 2
+    jne .enter_folder
+    cmp byte [dl_dbl], 0
+    je dlg_draw
+.enter_folder:
     shr esi, 4
-    mov al, [dl_ids + esi]
-    cmp byte [dl_fs3], 1
-    je .fs3_dir
-    mov [dl_par], al
-    jmp dlg_newdir
-.fs3_dir:
-    mov ah, [dl_ids_hi + esi]
-    mov [dl_fs3par], ax
-    mov byte [dl_fs3page], 0
-    jmp dlg_newdir
+    jmp dlg_folder_open
 .nfo:
-    mov byte [dl_dbl], 0
-    cmp byte [d2_dlg], 2                ; при открытии: клик выбирает, быстрый второй клик открывает
-    jne .nd2
-    cmp al, [dl_sel]
-    jne .nd1
-    mov edx, [ticks]
-    sub edx, [dl_ct]
-    cmp edx, 10
-    ja .nd1
-    mov byte [dl_dbl], 1
-.nd1:
-    mov [dl_sel], al
-    mov edx, [ticks]
-    mov [dl_ct], edx
-.nd2:
     movzx esi, al
     shl esi, 4
     add esi, dl_names
@@ -1678,6 +1634,31 @@ dlg_press:
     jmp dlg_ok
 .r: ret
 
+; ESI is the selected catalog-list index. Save navigation context unchanged.
+dlg_folder_open:
+    pushad
+    movzx ebx, byte [dl_dep]
+    cmp ebx, 4
+    jae .done
+    mov dl, [dl_par]
+    mov [dl_stk + ebx], dl
+    mov dx, [dl_fs3par]
+    mov [dl_fs3stk + ebx*2], dx
+    inc byte [dl_dep]
+    mov al, [dl_ids + esi]
+    cmp byte [dl_fs3], 1
+    je .fsm3
+    mov [dl_par], al
+    jmp .refresh
+.fsm3:
+    mov ah, [dl_ids_hi + esi]
+    mov [dl_fs3par], ax
+    mov byte [dl_fs3page], 0
+.refresh:
+    call dlg_newdir
+.done:
+    popad
+    ret
 
 ; Правая кнопка в окне Open: выбрать файл под мышью и показать меню Rename / Delete
 dlg_rclick:
@@ -1832,6 +1813,7 @@ s_dl_ren    db "Rename", 0
 s_dl_del    db "Delete", 0
 s_dl_ok     db "OK", 0
 d2_dlg      db 0
+dl_min      db 0                       ; hidden modal parent; state is retained
 dlg_file_menu db 0
 d2_conf     db 0
 dl_conf_min db 0
