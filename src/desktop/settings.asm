@@ -1462,6 +1462,16 @@ draw_clock:
 
 ; Что-то лежит поверх места, где часы? CF = 1: да
 clock_covered:
+    cmp byte [d2_ck], 0
+    jne .y
+    cmp byte [d2_tr], 0
+    jne .y
+    cmp byte [d2_cal], 0
+    jne .y
+    cmp byte [sv_who], 0
+    jne .y
+    cmp byte [pw_open], 0
+    jne .y
     cmp byte [d2_files], 0
     jne .y
     cmp byte [d2_text], 0

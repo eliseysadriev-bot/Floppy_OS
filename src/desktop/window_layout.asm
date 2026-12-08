@@ -233,4 +233,118 @@ aw_header_controls:
     dw 4,42,80,34, 4,42,72,34
     dw 92,42,80,34, 84,42,72,34
     dw 700,42,96,34, 708,42,88,34
+; File-menu rows use their registered button geometry, not ambiguous hit IDs.
+ui_hover_cursor:
+    cmp byte [cu_kind], 0
+    jne .done
+    cmp byte [t_id], 0
+    je .done
+    cmp byte [d2_dlg], 0
+    jne .done
+    cmp byte [d2_err], 0
+    jne .done
+    cmp byte [sv_who], 0
+    jne .done
+    cmp byte [fx_modal], 0
+    jne .done
+    pushad
+    mov ecx, [ui_rect_count]
+    imul esi, ecx, UI_RECT_BYTES
+    add esi, UI_RECTS
+.next:
+    test ecx, ecx
+    jz .end
+    sub esi, UI_RECT_BYTES
+    dec ecx
+    movzx eax, byte [fz_hown]
+    cmp eax, [esi+20]
+    jne .next
+    mov eax, [m_x]
+    sub eax, [esi]
+    cmp eax, [esi+8]
+    jae .next
+    mov eax, [m_y]
+    sub eax, [esi+4]
+    cmp eax, [esi+12]
+    jae .next
+    mov byte [cu_kind], 1
+.end:popad
+.done:ret
+
+; The existing layout button remains available over modal dialogs.
+language_mouse:
+    pushad
+    call language_modal
+    jz .pass
+    cmp byte [d2_wl], 0
+    jne .pass
+    cmp byte [d2_egg], 0
+    jne .pass
+    mov ecx, [m_x]
+    sub ecx, 640
+    cmp ecx, 44
+    ja .outside
+    mov ecx, [m_y]
+    sub ecx, 508
+    cmp ecx, 36
+    ja .outside
+    mov cl, 1
+    jmp .point
+.outside:
+    xor ecx, ecx
+    cmp byte [mn_pr], 0x81
+    jne .pass
+.point:
+    cmp byte [mn_pr], 0x81
+    je .own_gesture
+    cmp byte [btn_old], 0
+    jne .pass
+.own_gesture:
+    cmp byte [drag], 0
+    jne .pass
+    cmp byte [aw_drag], 0
+    jne .pass
+    cmp byte [sb_drag], 0
+    jne .pass
+    mov [cu_kind], cl
+    mov al, [m_btn]
+    and al, 1
+    cmp byte [mn_pr], 0x81
+    je .held
+    test al, al
+    jz .consume
+    cmp byte [btn_old], 0
+    jne .pass
+    mov byte [mn_pr], 0x81
+    mov byte [mn_ov], 0x81
+    jmp .draw
+.held:
+    mov byte [mn_ov], 0
+    test cl, cl
+    jz .released
+    mov byte [mn_ov], 0x81
+.released:
+    test al, al
+    jnz .draw
+    mov byte [mn_pr], 0
+    test cl, cl
+    jz .draw
+    xor byte [kb_ru], 1
+.draw:
+    mov [btn_old], al
+    call mn_arrow
+    jmp .yes
+.consume:
+    mov [btn_old], al
+.yes:popad
+    stc
+    ret
+.pass:popad
+    clc
+    ret
+modal_language_draw:
+    call language_modal
+    jz .done
+    jmp mn_arrow
+.done:ret
 aw_layout_end:

@@ -669,3 +669,29 @@ Both cases run with the existing window, wallpaper, reboot and hibernation suite
 
 _paint_slider_case.py additionally drags the actual brush-size thumb in both
 fullscreen and windowed mode, repeatedly checking both limits and native style.
+
+
+2026-12-08: Shared menu hover, modal language button and native frame boundary.
+ui_hover_cursor reuses registered button bounds and their owner for hand hover
+where legacy hit-ID cursor rules returned an arrow. Modal input keeps its own
+field/title cursor rules. language_mouse owns only the existing EN/RU button
+gesture, including release-outside cancellation; it does not consume releases
+from another control. The indicator is composed after modal overlays so it
+remains visible and usable in Open, Save to, questions and errors. Ctrl+Tab
+implementation is unchanged.
+
+The desktop event loop batches each native mouse event with frame_begin/end.
+Nested menu/button redraws accumulate in RAM until the entire event completes,
+so intermediate application states are not individually presented. TVOS and
+COM retain their existing direct mouse paths. clock_covered also recognizes
+Clock, Terminal, Calendar, Save changes and power dialogs before minute updates.
+
+_modal_controls_case.py checks File menu rows in full/window mode, language
+button and Ctrl+Tab with file dialogs, System/error modal retention, cancellation
+and release crossing, desktop clock/window pixel equality, and an actual PS/2
+event entering mouse_event with frame_depth > 0. It starts with a disposable
+desktop setting so the user's selected TVOS startup mode is not assumed.
+
+The additional language-button capture/overlay has priority only in a modal
+context. Ordinary app scrollbar capture keeps its original priority, including
+where the fixed EN/RU rectangle intersects a window footer.

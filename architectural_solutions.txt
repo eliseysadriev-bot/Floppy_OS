@@ -426,3 +426,11 @@ Keep source offsets and destination sizes in distinct register lifetimes.
 For stationary scroll gestures, rebuild only the changing app view or reuse its
 retained pixels; do not redraw the desktop or poll retrace before every packet.
 Preserve the native slider artwork instead of adding a generic button frame.
+
+
+2026-12-08: Input events own their final visible frame.
+Several redraw requests made while handling one native mouse event must be
+batched before presentation. Keep TVOS/COM on their established paths. Shared
+button geometry supplies hover meaning despite overlapping legacy control IDs.
+The existing language control is independent of dialog input and must not steal
+another captured control's release. Desktop minute updates remain below windows.

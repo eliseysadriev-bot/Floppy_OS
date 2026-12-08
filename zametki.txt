@@ -3134,3 +3134,12 @@ button remains anchored to the visible right edge of a normal FloFile window.
 - Reuse Paint pixels while scrolling, skip unchanged thumb positions and avoid
   redundant desktop redraws and retained-mode retrace waits.
 - Add visible-content and repeated open/close/focus/window-mode sequence tests.
+
+
+2026-12-08: Input and overlay corrections.
+- File menu button bounds supply hand hover in full and normal app windows.
+- Keep EN/RU visible and clickable above modal dialogs; retain cancel-on-release
+  outside, protect other gestures, and leave the working Ctrl+Tab unchanged.
+- Batch native mouse-event redraws before displaying the completed frame.
+- Prevent desktop time updates from painting over Clock, Terminal, Calendar
+  and the remaining System dialogs. Add modal/overlay/frame regression coverage.

@@ -253,7 +253,17 @@ desktop_loop:
     call paint_sync
 .mouse_dispatch:
     call cursor_hide
+    cmp byte [tv_active], 0
+    jne .mouse_direct
+    cmp byte [com_active], 0
+    jne .mouse_direct
+    call frame_begin
     call mouse_event
+    call frame_end
+    jmp .mouse_finished
+.mouse_direct:
+    call mouse_event
+.mouse_finished:
     call cursor_show
     call tv_resume
     jmp .main
@@ -2808,6 +2818,7 @@ redraw_scene:
     call power_dialog_backdrop
     call power_dialog_draw
 .no_power_overlay:
+    call modal_language_draw
     call ui_controls_paint
     ret
 
@@ -3494,6 +3505,8 @@ mouse_event:
     call mouse_scroll
     pop eax
     jc .r
+    call language_mouse
+    jc .r
     call aw_mouse_event
     jc .r
     cmp byte [pw_open], 0
@@ -3730,7 +3743,8 @@ mouse_event:
     cmp al, 79
     jne .nk
 .sz:mov byte [cu_kind], 3               ; над чёрным квадратом - стрелка размера
-.nk:cmp byte [sb_drag], 0              ; пока тянут ползунок - рука
+.nk:call ui_hover_cursor
+    cmp byte [sb_drag], 0              ; пока тянут ползунок - рука
     je .nk1
     mov byte [cu_kind], 1
 .nk1:cmp byte [drag], 6

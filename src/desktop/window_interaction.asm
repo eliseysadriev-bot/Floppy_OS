@@ -229,3 +229,15 @@ aw_scroll_redraw:
     call [aw_draws+ebp*4]
 .done:
     jmp frame_end
+
+; ZF=0 only while a modal window needs the language control above it.
+language_modal:
+    push eax
+    mov al, [d2_dlg]
+    or al, [d2_err]
+    or al, [sv_who]
+    or al, [pw_open]
+    or al, [fx_modal]
+    test al, al
+    pop eax
+    ret

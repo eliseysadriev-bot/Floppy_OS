@@ -320,6 +320,7 @@ aw_commit:
     call power_dialog_backdrop
     call power_dialog_draw
 .no_power:
+    call modal_language_draw
     call aw_mark
     call frame_end
     ret
