@@ -644,3 +644,28 @@ PS/2 clicks, 35 ms X clicks, held/cancelled feedback, wheel and thumb capture,
 compact tools/palettes, file menus, document clamping and resize scratch guards.
 It also retains wallpaper, focus/persistence and actual hibernation coverage.
 Tests use host Python only; guest implementation remains NASM.
+
+
+2026-12-08: Visible window client and scrolling regression correction.
+aw_list_subpan returns a source row offset in EDX; aw_compose reloads the
+viewport height from aw_vh after constructing its source address. Never pass
+the offset as frame_copy height: zero scroll previously produced blank clients.
+The compact Paint size slider now copies the complete native 80x24 track
+without the generic button border or its two-pixel crop.
+
+aw_scroll_redraw reuses retained Paint pixels and composes the existing window
+stack while the stationary view scrolls. Text/File/Itge rebuild their app view
+without repainting the desktop first. Unchanged thumb positions cause no redraw.
+The retained renderer bypasses the old VGA retrace polling before mouse events;
+legacy drawing still uses that wait. Guest code and fixed image layout remain
+NASM; tests operate only on disposable host-side copies.
+
+_window_content_case.py verifies actual visible disk cards/file rows, first
+Text row, an exact Paint palette pixel and Itge page text at zero scroll.
+_window_sequence_case.py repeats app-to-app title focus, maximize/restore,
+minimize, close/reopen and held scrollbar motion. It checks that Paint dragging
+does not enter the full-view backup path and that the slider has no added frame.
+Both cases run with the existing window, wallpaper, reboot and hibernation suite.
+
+_paint_slider_case.py additionally drags the actual brush-size thumb in both
+fullscreen and windowed mode, repeatedly checking both limits and native style.

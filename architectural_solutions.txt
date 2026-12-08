@@ -417,3 +417,12 @@ white screen margins or a native inner scrollbar as extra document width.
 Use native inversion for held controls, with cancellation outside the button.
 Avoid a whole app redraw before capturing a title X or resize grip; retain
 outline-only resizing. Validate physical clicks as well as direct API calls.
+
+
+2026-12-08: Test visible results and connected actions.
+Checking model bytes and focus flags alone missed a blank window regression.
+Check non-empty expected client regions and exact known image pixels as well.
+Keep source offsets and destination sizes in distinct register lifetimes.
+For stationary scroll gestures, rebuild only the changing app view or reuse its
+retained pixels; do not redraw the desktop or poll retrace before every packet.
+Preserve the native slider artwork instead of adding a generic button frame.

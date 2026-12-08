@@ -248,6 +248,8 @@ desktop_loop:
     jne .mouse_dispatch
     cmp byte [com_active], 0
     jne .mouse_dispatch
+    cmp byte [render_ready], 0
+    jne .mouse_dispatch
     call paint_sync
 .mouse_dispatch:
     call cursor_hide

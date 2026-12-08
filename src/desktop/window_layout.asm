@@ -132,6 +132,8 @@ aw_table_draw:
     movzx eax, word [esi+14]
     mov [r_h], eax
     mov dword [r_c], 0
+    cmp word [esi+6], 24
+    je .slider
     call fill_rect
     movzx eax, word [esi+6]
     sub ax, [esi+14]
@@ -156,6 +158,17 @@ aw_table_draw:
     mov edi, [r_y]
     add edi, 2
     call frame_copy
+    jmp .copied
+.slider:
+    mov eax, [aw_source]
+    add eax, 278*800+8
+    mov ebx, 800
+    mov ecx, 80
+    mov edx, 24
+    mov esi, [r_x]
+    mov edi, [r_y]
+    call frame_copy
+.copied:
     pop esi
     pop ecx
     add esi, 16

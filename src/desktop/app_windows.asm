@@ -391,6 +391,7 @@ aw_compose:
     imul eax, 800
     add eax, [aw_source]
     add eax, [aw_panx+ebp*4]
+    mov edx, [aw_vh+ebp*4]
     cmp ebp, 3
     je .paint_body
     cmp ebp, 5
@@ -1000,6 +1001,13 @@ aw_mouse_event:
     jz .set_pan
     div ecx
 .set_pan:
+    cmp eax, [aw_scroll_pan]
+    jne .changed_pan
+    test byte [m_btn], 1
+    jnz .consume
+    mov byte [aw_scroll], 0
+    jmp .consume
+.changed_pan:
     cmp byte [aw_scroll], 1
     jne .store_x
     cmp ebp, 5
@@ -1019,7 +1027,7 @@ aw_mouse_event:
     jnz .scroll_held
     mov byte [aw_scroll], 0
 .scroll_held:
-    call redraw
+    call aw_scroll_redraw
     jmp .consume
 .dragging:
     cmp byte [aw_drag], 2

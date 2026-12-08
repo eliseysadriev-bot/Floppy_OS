@@ -184,7 +184,7 @@ aw_wheel:
     jmp .yes
 .ordinary:
     mov [aw_pany+ebp*4], eax
-    call redraw
+    call aw_scroll_redraw
 .yes:popad
     stc
     ret
@@ -217,3 +217,15 @@ main_press_feedback:
     call anim
 .done:popad
     ret
+
+; A stationary window needs no desktop rebuild while its view scrolls.
+aw_scroll_redraw:
+    call frame_begin
+    cmp ebp, 3
+    jne .model
+    call fz_draw
+    jmp .done
+.model:
+    call [aw_draws+ebp*4]
+.done:
+    jmp frame_end

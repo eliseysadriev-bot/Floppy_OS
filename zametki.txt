@@ -3125,3 +3125,12 @@ button remains anchored to the visible right edge of a normal FloFile window.
 - Conditional content bars, one windowed Text/File list scrollbar, immediate
   clamping after a document shrinks, and compact disk/trash cards.
 - Shared header draw/hit positions and rejection of empty mapped header gaps.
+
+
+2026-12-08: Follow-up window regression correction.
+- Restore visible clients at zero scroll: keep the viewport height after
+  calculating the cached source row offset.
+- Remove the extra compact Paint size-slider border; retain native track ends.
+- Reuse Paint pixels while scrolling, skip unchanged thumb positions and avoid
+  redundant desktop redraws and retained-mode retrace waits.
+- Add visible-content and repeated open/close/focus/window-mode sequence tests.
