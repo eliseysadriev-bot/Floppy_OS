@@ -877,11 +877,26 @@ the existing app/image flags; the shared KAPI jump table is unchanged.
 Theme/DAC indices 1 and 3 can resolve to identical blue, which caused the old
 stripe overlay to erase visible contrast. Built-in stripes now resolve the
 chosen RGB and a contrasting shade, checking equality after mode quantization.
-Both bands repaint only the surround beyond the native desktop frame. No frame
-border/shadow is overwritten. Contrast is independent of active editor themes.
+Both bands paint the complete background before the native frame/shadow,
+so clipped corner pixels use the selected background too. Contrast is independent of active editor themes.
 
 _wallpaper_color_case.py covers all five display modes, reachable indexed
 entries, snapped/captured pointer input, physical screenshot stripe pairs and
 RGB persistence. _wallpaper_rgb_migration_case.py reproduces the saved blue
 WPA1 preset and checks exact RGB after a cold reboot. The custom-PCF check also
 changes built-in color state and verifies the image source stays intact.
+
+2026-12-09: Wallpaper frame/shadow corner coverage.
+The old rectangular surround mask missed exposed pixels inside crect's clipped
+corner bounds, leaving native blue in the corners after a color change. The
+private VIDUI_WALLBASE entry (+0x5B) paints the complete selected stripe base
+before any crect frame/shadow drawing. CF=1 skips the default native blue fill;
+CF=0 keeps it for unconfigured/picture/custom-image paths. The target dimensions
+are VID_DRAW_W/H, matching the native frame in every rendering context.
+VIDUI_WALLDRAW after the frame now handles only picture presets. The existing
+PCF image path is unchanged. The retained desktop cache includes the correct
+background through every exposed corner, plus the original black shadow and
+white work area. No rectangular masks need to approximate crect's corner cuts.
+_wallpaper_corners_case.py reproduces the old blue at (16,16), checks all four
+corner cutouts and the complete 64x64 corner regions across colors, and checks
+that the shadow and white interior remain intact.

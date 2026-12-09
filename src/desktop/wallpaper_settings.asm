@@ -564,19 +564,18 @@ wu_changed:
 
 ; Built-ins are native pixel drawings, cached with the desktop by the host.
 ; Custom PCF images are drawn afterward and never recolored.
-wu_background:
+; Paint the complete base BEFORE the native clipped frame/shadow.
+; CF=1 means the native default background is replaced; CF=0 uses it.
+wu_background_base:
     cmp byte [wu_configured],0
-    je .done
+    je .pass
+    cmp byte [wu_style],0
+    jne .pass
     VUPTR eax,180
     cmp byte [eax],1
-    je .done
+    je .pass
     pushad
-    mov eax,[wu_color]
-    call VID_COLOR
-    or eax,VID_RGB_FLAG
-    mov [wu_ink],eax
-    cmp byte [wu_style],0
-    jne .picture
+    call wu_resolve_ink
     ; Resolve BOTH bands independently of themed DAC entries 1 and 3.
     and eax,0xFFFFFF
     mov edx,eax
@@ -612,54 +611,48 @@ wu_background:
     mov [r_c],eax
     xor eax,eax
     xor ebx,ebx
-    mov ecx,[VID_SW]
-    mov edx,16
-    call wu_art_box
-    mov ebx,[VID_SH]
-    sub ebx,20
-    mov edx,20
-    call wu_art_box
-    xor eax,eax
-    mov ebx,16
-    mov ecx,16
-    mov edx,[VID_SH]
-    sub edx,36
-    call wu_art_box
-    mov eax,[VID_SW]
-    sub eax,24
-    mov ecx,24
+    mov ecx,[VID_DRAW_W]
+    mov edx,[VID_DRAW_H]
     call wu_art_box
     xor ebp,ebp
 .stripe:
     mov [r_x],ebp
     mov dword [r_w],2
     mov dword [r_y],0
-    mov dword [r_h],16
+    mov eax,[VID_DRAW_H]
+    mov [r_h],eax
     mov eax,[wu_ink]
     mov [r_c],eax
     call fill_rect
-    mov eax,[VID_SH]
-    sub eax,20
-    mov [r_y],eax
-    mov dword [r_h],20
-    call fill_rect
-    cmp ebp,16
-    jb .side
-    mov eax,[VID_SW]
-    sub eax,24
-    cmp ebp,eax
-    jb .next
-.side:
-    mov dword [r_y],16
-    mov eax,[VID_SH]
-    sub eax,36
-    mov [r_h],eax
-    call fill_rect
-.next:
     add ebp,4
-    cmp ebp,[VID_SW]
+    cmp ebp,[VID_DRAW_W]
     jb .stripe
-    jmp .return
+    popad
+    stc
+    ret
+.pass:
+    clc
+    ret
+
+wu_resolve_ink:
+    mov eax,[wu_color]
+    call VID_COLOR
+    or eax,VID_RGB_FLAG
+    mov [wu_ink],eax
+    ret
+
+; Picture presets remain inside the native desktop frame. Custom PCF images
+; keep the existing full-image path; neither is recolored by base stripes.
+wu_background:
+    cmp byte [wu_configured],0
+    je .done
+    VUPTR eax,180
+    cmp byte [eax],1
+    je .done
+    cmp byte [wu_style],0
+    je .done
+    pushad
+    call wu_resolve_ink
 .picture:
     mov dword [r_x],20
     mov dword [r_y],20

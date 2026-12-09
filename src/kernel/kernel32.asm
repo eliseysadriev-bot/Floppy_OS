@@ -581,6 +581,11 @@ draw_desktop_scene:
     call render_mark
     jmp .buttons
 .background:
+    cmp byte [display_loaded],0
+    je .legacy_background
+    call VIDUI_WALLBASE
+    jc .desktop_frame
+.legacy_background:
     mov dword [r_x], 0
     mov dword [r_y], 0
     mov eax,[VID_DRAW_W]
@@ -612,6 +617,7 @@ draw_desktop_scene:
     shr eax,2
     cmp ebx,eax
     jb .s
+.desktop_frame:
     mov dword [cr_x0],13
     mov dword [cr_y0],13
     mov eax,[VID_DRAW_W]

@@ -21,6 +21,7 @@ vu_begin:
     jmp near wu_tabs
     jmp near wu_background
     jmp near wu_palette_needed
+    jmp near wu_background_base
 
 %macro VUCALL 1
 %if %1 = 24
