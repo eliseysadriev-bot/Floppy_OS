@@ -3241,15 +3241,10 @@ hit:
     mov al, 199                         ; Save changes? move handle
     jmp .ret
 .sv_buttons:
-    cmp edi, 164
-    jb .ret
-    cmp edi, 200
-    ja .ret
-    cmp esi, 12
-    jb .ret
-    cmp esi, 372
-    ja .ret
-    mov al, 63
+    call sv_btn_hit
+    test al,al
+    jz .ret
+    mov al,63
     jmp .ret
 .nsv0:
     cmp byte [d2_err], 0

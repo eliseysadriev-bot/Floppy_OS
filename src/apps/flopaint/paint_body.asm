@@ -52,6 +52,7 @@ paint_open:
     mov byte [pa_tool], 0
     mov byte [pa_size], 3
     mov dword [pa_col], VID_INDEX_FLAG
+    mov dword [pa_pick_pos],0
     call paint_new
     call wait_end
     jmp redraw
@@ -469,6 +470,33 @@ pa_rainbow_color:
     push ebx
     push ecx
     push edx
+    mov ecx,[VID_COLORS]
+    cmp byte [pa_link],0
+    je .picker_mode
+    cmp ecx,2
+    jbe .picker_mode
+    mov ecx,2
+.picker_mode:
+    cmp ecx,2
+    ja .continuous
+    mov ebx,ecx
+    movzx ecx,byte [pa_palette_counts+ebx]
+    imul eax,ecx
+    xor edx,edx
+    mov ecx,180
+    div ecx
+    mov ecx,pa_palette_16
+    cmp ebx,2
+    je .fixed
+    mov ecx,pa_palette_4
+    cmp ebx,1
+    je .fixed
+    mov ecx,pa_palette_2
+.fixed:
+    movzx eax,byte [ecx+eax]
+    or eax,VID_INDEX_FLAG
+    jmp .return
+.continuous:
     cmp eax,16
     jae .hue
     imul eax,0x111111
@@ -534,10 +562,15 @@ pa_rainbow_color:
     or eax,VID_RGB_FLAG
 .resolved:
     pop dword [VID_COLORS]
+.return:
     pop edx
     pop ecx
     pop ebx
     ret
+pa_palette_counts db 2,4,16
+pa_palette_2 db 0,15
+pa_palette_4 db 0,1,7,15
+pa_palette_16 db 0,8,7,15,4,12,6,14,2,10,3,11,1,9,5,13
 
 pa_colset:
     pushad

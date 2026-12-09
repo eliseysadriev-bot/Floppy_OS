@@ -633,6 +633,7 @@ v_palette_read:
     mov dx,0x3C9
     mov edi,VID_PALETTE
     mov ecx,256
+    xor ebp,ebp
 .next:
     xor ebx,ebx
     in al,dx
@@ -656,8 +657,19 @@ v_palette_read:
     shr ah,4
     or bl,ah
     mov eax,ebx
+    cmp eax,[edi]
+    je .same
+    mov ebp,1
+.same:
     stosd
     loop .next
+    test ebp,ebp
+    jz .unchanged
+    ; RGB equality does not imply equality of stored 8-bit palette indices.
+    ; Re-present the retained scene when the hardware DAC changes.
+    call v_reset
+    mov byte [v_pending],0
+.unchanged:
     popad
     ret
 v_palette_extended:

@@ -741,3 +741,20 @@ No Python interpreter or generated Python optimization is needed in the OS.
 The display test runner uses disposable image copies, checks source hashes,
 and removes its own large images on exit. See docs/DISPLAY_VIEW_REQUIREMENTS.txt
 for the approved behavior and validation scope.
+
+
+2026-12-09: Palette picker and System pointer corrections.
+FloPaint's picker uses exactly 2, 4 or 16 discrete bands in those display
+modes. Its four-color list is black, native blue, gray and white. The 16-color
+list includes every native indexed entry; high-color modes keep the hue strip.
+Reopening Paint resets the marker together with its initial black color.
+The Keep/Revert System title uses an arrow while hovering and the native move
+cursor only during captured dragging. Save-changes gaps are not button hits.
+_picker_modes_case.py checks palette band counts and selected/painted pixels;
+_save_cursor_case.py checks both native save and display confirmation pointers.
+
+When the DAC changes, driver32.inc invalidates presentation RGB comparisons
+and re-presents retained pixels. Equal cached RGB values cannot prove that
+an old 8-bit hardware palette index is still correct after palette replacement.
+_palette_cache_case.py checks stale-index replacement and a separate retained
+rectangle, without changing source drawing pixels.

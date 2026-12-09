@@ -998,13 +998,14 @@ vu_mouse:
     mov byte [edx],0
     test al,al
     jz .edge
-    VUPTR edx,108
-    mov byte [edx],1
     cmp al,4
-    jne .edge
-    VUPTR edx,108
-    mov byte [edx],9
+    je .edge
+    mov byte [edx],1
 .edge:
+    cmp byte [vu_modal_down],4
+    jne .button_edge
+    mov byte [edx],9
+.button_edge:
     VUPTR edx,100
     mov al,[edx]
     and al,1
@@ -1017,6 +1018,8 @@ vu_mouse:
     mov [vu_modal_down],al
     cmp al,4
     jne .draw
+    VUPTR edx,108
+    mov byte [edx],9
     mov eax,[m_x]
     sub eax,[vu_modal_x]
     mov [vu_drag_x],eax
@@ -1027,6 +1030,14 @@ vu_mouse:
 .release:
     mov al,[vu_modal_down]
     mov byte [vu_modal_down],0
+    VUPTR edx,108
+    xor ecx,ecx
+    cmp byte [vu_hover],4
+    je .release_cursor
+    cmp byte [vu_hover],0
+    setne cl
+.release_cursor:
+    mov [edx],cl
     cmp al,[vu_hover]
     jne .draw
     cmp al,1

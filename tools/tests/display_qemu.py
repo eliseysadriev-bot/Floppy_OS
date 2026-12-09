@@ -35,12 +35,13 @@ try:
     shutil.copytree(root/'tools/tests',stage/'tools/tests',ignore=shutil.ignore_patterns('__pycache__'))
     for n in images:shutil.copyfile(root/n,stage/n)
     subprocess.run([sys.executable,'tools/tests/build_stage_display.py'],cwd=stage,env=env,check=True)
-    for name in ['_paint_rgb_case','_display_apps_case','_display_windows_case','_view_controls_case','_display_native_case','_display_itge_pcf_case','_display_text_case','_display_setup_case','_display_com_case','_display_wallpaper_case']:
+    for name in ['_paint_rgb_case','_display_apps_case','_display_windows_case','_view_controls_case','_save_cursor_case','_palette_cache_case','_picker_modes_case','_display_native_case','_display_itge_pcf_case','_display_text_case','_display_setup_case','_display_com_case','_display_wallpaper_case']:
         run(name)
     run('_display_paint_view_case',view=[800,600,4,100,100])
     run('_display_paint_view_case',view=[1024,768,4,125,114])
     run('_display_fallback_case')
     if '--full' in sys.argv:
+        for mode in [0,1,2]:run('_picker_modes_case',view=[1024,768,mode,100,100])
         subprocess.run([sys.executable,'tools/tests/display_modes_suite.py'],cwd=stage,env=env,check=True,timeout=900)
         for name in ['_view_long_list_case','_view_apply_case','_view_font_case','_view_safety_case']:run(name)
         run('_display_hibernate_case');run('_display_hibernate_case',['--keep-hibernate','--keep-window-prefs'])
