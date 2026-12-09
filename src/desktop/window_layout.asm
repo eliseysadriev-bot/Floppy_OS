@@ -2,6 +2,15 @@
 aw_layout_start:
 aw_title_feedback:
     pushad
+    cmp byte [title_down],217
+    jne .clock
+    cmp byte [dk_confirm],0
+    jne .program
+    call frame_begin
+    call tr_title_draw
+    call frame_end
+    jmp .no
+.clock:
     cmp byte [title_down], 236
     jne .program
     call frame_begin

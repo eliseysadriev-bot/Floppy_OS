@@ -18,6 +18,8 @@ vu_begin:
     jmp near vu_abort
     jmp near vu_install
     jmp near vu_calc_grid
+    jmp near wu_tabs
+    jmp near wu_background
 
 %macro VUCALL 1
 %if %1 = 24
@@ -41,6 +43,7 @@ vu_begin:
 vu_init:
     pushad
     mov [vu_ctx],esi
+    call wu_init
     push ebx
     mov edi,vu_cfg
     mov dword [edi],'VIEW'
@@ -79,12 +82,9 @@ vu_init:
     mov [vu_cfg+10],ax
     mov eax,[VID_TEXT_SCALE]
     mov [vu_cfg+12],ax
-    cmp dword [VID_CFG_TRIAL],0
-    je .stable
-    mov byte [vu_trial],1
-    mov eax,[ticks]
-    add eax,273
-    mov [vu_deadline],eax
+    mov byte [vu_trial],0
+    mov byte [vu_cfg+6],0
+    mov dword [VID_CFG_TRIAL],0
 .stable:
     mov eax,[VID_COLORS]
     mov [vu_color],eax
@@ -103,7 +103,7 @@ vu_init:
     shr eax,1
     mov [vu_modal_x],eax
     mov eax,[VID_SH]
-    sub eax,236
+    sub eax,200
     shr eax,1
     mov [vu_modal_y],eax
     call vu_modes
@@ -217,6 +217,12 @@ vu_res_string:
 vu_button:
     call vu_localize
     xor edi,edi
+    cmp byte [vu_drag],54
+    jne .draw
+    cmp byte [vu_apply_hover],1
+    jne .draw
+    inc edi
+.draw:
     VUCALL 32
     ret
 vu_label:
@@ -226,6 +232,9 @@ vu_label:
     ret
 
 vu_draw:
+    VUPTR eax,20
+    cmp byte [eax],4
+    je wu_draw
     pushad
     mov esi,vu_resolution
     mov ebx,140
@@ -351,16 +360,7 @@ vu_slider:
     div ecx
     add eax,240
     mov ebx,[vu_slider_y]
-    mov ecx,10
-    mov edx,24
-    VUCALL 24
-    inc eax
-    inc eax
-    add ebx,2
-    mov ecx,6
-    mov edx,20
-    mov dword [r_c],C_WHITE
-    VUCALL 24
+    call vu_slider_handle
     mov eax,[vu_slider_value]
     mov edi,vu_buf
     VUCALL 40
@@ -371,6 +371,23 @@ vu_slider:
     mov ebx,[vu_slider_y]
     mov esi,vu_buf
     VUCALL 28
+    popad
+    ret
+
+; Shared FloPaint geometry: 10x24 black handle, 2-pixel white inset.
+; EAX/EBX are the top-left in native Settings coordinates.
+vu_slider_handle:
+    pushad
+    mov ecx,10
+    mov edx,24
+    mov dword [r_c],C_BLACK
+    VUCALL 24
+    add eax,2
+    add ebx,2
+    mov ecx,6
+    mov edx,20
+    mov dword [r_c],C_WHITE
+    VUCALL 24
     popad
     ret
 
@@ -489,6 +506,9 @@ vu_dropdown:
 
 ; ESI/EDI are the pointer relative to the Setting window. Return sub-ID.
 vu_hit:
+    VUPTR eax,20
+    cmp byte [eax],4
+    je wu_hit
     mov al,247
     cmp byte [vu_drop],0
     je .fields
@@ -569,6 +589,9 @@ vu_hit:
     ret
 
 vu_press:
+    VUPTR eax,20
+    cmp byte [eax],4
+    je wu_press
     pushad
     VUPTR eax,16
     movzx eax,byte [eax]
@@ -586,10 +609,14 @@ vu_press:
     jae .choose
     jmp .done
 .apply:
-    mov byte [vu_apply_state],1
-    mov byte [vu_wait_app],0
     mov byte [vu_drop],0
     mov byte [vu_list_drag],0
+    mov byte [vu_file_menu],0
+    mov byte [vu_modal_down],0
+    mov byte [vu_trial],1
+    VUPTR edx,168
+    mov byte [edx],1
+    VUCALL 36
     jmp .done
 .res:
     xor byte [vu_drop],1
@@ -717,6 +744,7 @@ vu_arrow db 'v',0
 
 ; Persist only committed/pending configuration, not edits in the View controls.
 vu_save:
+    call wu_save
     pushad
     add edi,160
     mov esi,vu_cfg
@@ -735,25 +763,7 @@ vu_abort:
 vu_tick:
     pushad
     cmp byte [vu_trial],0
-    je .apply
-    mov eax,[vu_deadline]
-    sub eax,[ticks]
-    jle .revert
-    xor edx,edx
-    add eax,17
-    mov ecx,18
-    div ecx
-    cmp eax,[vu_seconds]
-    je .done
-    mov [vu_seconds],eax
-    cmp byte [vu_modal_down],4
-    je .done
-    VUCALL 136
-    call vu_countdown_draw
-    VUCALL 140
-    jmp .done
-.revert:
-    call vu_revert
+    jne .done
 .apply:
     cmp byte [vu_apply_state],0
     je .done
@@ -816,7 +826,15 @@ vu_tick:
     mov [vu_cfg+10],ax
     mov eax,[vu_text]
     mov [vu_cfg+12],ax
-    mov byte [vu_cfg+6],1
+    mov byte [vu_cfg+6],0
+    mov al,[vu_cfg+5]
+    mov [vu_cfg+14],al
+    mov al,[vu_cfg+7]
+    mov [vu_cfg+15],al
+    mov eax,[vu_cfg+8]
+    mov [vu_cfg+16],eax
+    mov ax,[vu_cfg+12]
+    mov [vu_cfg+20],ax
     VUCALL 44
     VUCALL 48
 .failed:
@@ -859,6 +877,7 @@ vu_keep:
 
 ; Compact native System confirmation, with a draggable title and real timeout.
 vu_overlay:
+    call wu_overlay
     cmp byte [vu_trial],0
     je .return
     pushad
@@ -867,7 +886,7 @@ vu_overlay:
     mov eax,[vu_modal_y]
     mov [cw_y],eax
     mov dword [win_w],432
-    mov dword [win_h],236
+    mov dword [win_h],200
     VUCALL 80
     mov eax,[cw_x]
     add eax,2
@@ -898,6 +917,8 @@ vu_overlay:
     xor edi,edi
     cmp byte [vu_modal_down],3
     jne .x
+    cmp byte [vu_hover],3
+    jne .x
     inc edi
 .x: VUCALL 88
     mov eax,[cw_x]
@@ -906,31 +927,26 @@ vu_overlay:
     mov eax,[cw_y]
     add eax,92
     mov [t_y],eax
-    mov esi,vu_keep_label
+    mov esi,vu_restart_question
     call vu_localize
     call draw_big
-    call vu_countdown_draw
     mov eax,16
-    mov ebx,184
-    mov ecx,184
+    mov ebx,148
+    mov ecx,120
     mov edx,36
-    mov esi,vu_keep_button
+    mov esi,vu_cancel_label
     call vu_localize
-    xor edi,edi
-    cmp byte [vu_modal_down],1
-    jne .keep_button
-    inc edi
-.keep_button:
-    VUCALL 32
-    mov eax,232
-    mov esi,vu_revert_button
+    mov edi,2
+    call vu_confirm_button
+    mov eax,156
+    mov esi,vu_ok_label
+    mov edi,1
+    call vu_confirm_button
+    mov eax,296
+    mov esi,vu_no_label
     call vu_localize
-    xor edi,edi
-    cmp byte [vu_modal_down],2
-    jne .revert_button
-    inc edi
-.revert_button:
-    VUCALL 32
+    mov edi,6
+    call vu_confirm_button
     cmp byte [vu_modal_down],4
     jne .no_ghost
     call vu_outline
@@ -938,6 +954,41 @@ vu_overlay:
     popad
 .return:
     ret
+
+vu_confirm_button:
+    pushad
+    mov [vu_confirm_id],edi
+    xor edi,edi
+    mov al,[vu_modal_down]
+    cmp al,[vu_confirm_id]
+    jne .draw
+    cmp al,[vu_hover]
+    jne .draw
+    inc edi
+.draw:
+    mov eax,[esp+28]
+    VUCALL 32
+    popad
+    ret
+vu_confirm_cancel:
+    call vu_outline_cancel
+    mov byte [vu_trial],0
+    mov byte [vu_file_menu],0
+    mov byte [vu_modal_down],0
+    VUPTR edx,168
+    mov byte [edx],0
+    VUCALL 36
+    ret
+vu_confirm_ok:
+    call vu_confirm_cancel
+    mov byte [vu_apply_state],1
+    mov byte [vu_wait_app],0
+    ret
+vu_confirm_id dd 0
+vu_restart_question db 'Restart the computer?',0
+vu_cancel_label db 'Cancel',0
+vu_ok_label db 'OK',0
+vu_no_label db 'No',0
 
 ; Only the countdown field changes between mouse events.
 vu_countdown_draw:
@@ -975,7 +1026,7 @@ vu_outline:
     mov eax,[vu_ghost_x]
     mov ebx,[vu_ghost_y]
     mov ecx,432
-    mov edx,236
+    mov edx,200
     VUCALL 164
     ret
 vu_outline_cancel:
@@ -1019,16 +1070,21 @@ vu_modal_hit:
     mov al,4
     ret
 .buttons:
-    sub edi,184
+    sub edi,148
     cmp edi,36
     jae .done
     sub esi,16
-    cmp esi,184
+    cmp esi,120
+    jb .cancel
+    sub esi,140
+    cmp esi,120
     jb .keep
-    sub esi,216
-    cmp esi,184
+    sub esi,140
+    cmp esi,120
     jae .done
-    mov al,2
+    mov al,6
+    ret
+.cancel:mov al,2
     ret
 .keep:mov al,1
     ret
@@ -1038,10 +1094,16 @@ vu_modal_hit:
 .done:ret
 
 vu_mouse:
+    call wu_mouse
+    jnc .wall_pass
+    ret
+.wall_pass:
     cmp byte [vu_trial],0
     je vu_settings_mouse
     pushad
     VUCALL 136
+    mov al,[vu_hover]
+    mov [vu_prev_hover],al
     call vu_modal_hit
     mov [vu_hover],al
     VUPTR edx,108
@@ -1108,7 +1170,7 @@ vu_mouse:
     jne .draw
     cmp al,1
     jne .not_keep
-    call vu_keep
+    call vu_confirm_ok
     jmp .done
 .not_keep:
     cmp al,5
@@ -1118,14 +1180,16 @@ vu_mouse:
 .not_file:
     cmp al,2
     je .revert
+    cmp al,6
+    je .revert
     cmp al,3
     jne .draw
 .revert:
-    call vu_revert
+    call vu_confirm_cancel
     jmp .done
 .drag:
     cmp byte [vu_modal_down],4
-    jne .done
+    jne .button_hover_drag
     mov eax,[m_x]
     sub eax,[vu_drag_x]
     mov ebx,[VID_SW]
@@ -1139,7 +1203,7 @@ vu_mouse:
     mov edx,[m_y]
     sub edx,[vu_drag_y]
     mov ebx,[VID_SH]
-    sub ebx,244
+    sub ebx,208
     cmp edx,ecx
     cmovl edx,ecx
     cmp edx,ebx
@@ -1159,6 +1223,13 @@ vu_mouse:
     mov [vu_ghost_y],edx
     call vu_outline
     jmp .done
+.button_hover_drag:
+    cmp byte [vu_modal_down],0
+    je .done
+    mov al,[vu_hover]
+    cmp al,[vu_prev_hover]
+    jne .draw
+    jmp .done
 .draw:
     VUCALL 36
 .done:
@@ -1171,6 +1242,15 @@ vu_mouse:
     ret
 
 vu_key:
+    cmp byte [wu_menu],0
+    je .wall_pass
+    mov byte [wu_menu],0
+    pushad
+    VUCALL 36
+    popad
+    stc
+    ret
+.wall_pass:
     cmp byte [vu_trial],0
     je vu_settings_key
     pushad
@@ -1191,10 +1271,10 @@ vu_key:
     je .revert
     jmp .done
 .keep:
-    call vu_keep
+    call vu_confirm_ok
     jmp .done
 .revert:
-    call vu_revert
+    call vu_confirm_cancel
 .done:
     VUCALL 140
     popad
@@ -1212,6 +1292,7 @@ vu_mouse_old db 0
 vu_modal_down db 0
 vu_pass_tab db 0
 vu_hover db 0
+vu_prev_hover db 0
 vu_deadline dd 0
 vu_seconds dd 15
 vu_modal_x dd 184
@@ -1329,10 +1410,14 @@ vu_settings_mouse:
     cmp al,52
     je .capture
     cmp al,53
+    je .capture
+    cmp al,54
     jne .pass
 .capture:
     mov [vu_drag],al
 .captured:
+    cmp byte [vu_drag],54
+    je vu_apply_capture
     VUCALL 136
     VUPTR edx,108
     mov byte [edx],1
@@ -1369,6 +1454,53 @@ vu_settings_mouse:
     popad
     clc
     ret
+vu_apply_capture:
+    VUCALL 136
+    VUPTR edx,108
+    mov byte [edx],1
+    mov esi,[m_x]
+    VUPTR edx,0
+    sub esi,[edx]
+    mov edi,[m_y]
+    VUPTR edx,4
+    sub edi,[edx]
+    call vu_hit
+    xor ecx,ecx
+    cmp al,255
+    jne .hover
+    VUPTR edx,16
+    cmp byte [edx],54
+    sete cl
+.hover:
+    VUPTR edx,100
+    mov al,[edx]
+    and al,1
+    VUPTR edx,104
+    mov [edx],al
+    test al,al
+    jz .release
+    cmp cl,[vu_apply_hover]
+    je .done
+    mov [vu_apply_hover],cl
+    VUCALL 36
+    jmp .done
+.release:
+    mov byte [vu_drag],0
+    mov byte [vu_apply_hover],0
+    test cl,cl
+    jz .cancel
+    VUPTR edx,16
+    mov byte [edx],54
+    call vu_press
+    jmp .done
+.cancel:
+    VUCALL 36
+.done:
+    VUCALL 140
+    popad
+    stc
+    ret
+vu_apply_hover db 0
 vu_drag db 0
 vu_settings_old db 0
 
@@ -1535,6 +1667,9 @@ vu_localize:
 .done:
     ret
 vu_translation:
+    dd vu_restart_question,vu_restart_question_ru
+    dd vu_cancel_label,vu_cancel_label_ru
+    dd vu_no_label,vu_no_label_ru
     dd vu_resolution,vu_resolution_ru
     dd vu_colors,vu_colors_ru
     dd vu_text_label,vu_text_label_ru
@@ -1789,3 +1924,11 @@ vu_list_mouse:
 vu_list_drag db 0
 vu_list_grab dd 0
 vu_list_button dw 0
+
+%include "src/desktop/wallpaper_settings.asm"
+
+vu_restart_question_ru db 0xcf,0xe5,0xf0,0xe5,0xe7,0xe0,0xe3,0xf0,0xf3,0xe7,0xe8,0xf2,0xfc,0x20,0xea,0xee,0xec,0xef,0xfc,0xfe,0xf2,0xe5,0xf0,0x3f,0
+
+vu_cancel_label_ru db 0xce,0xf2,0xec,0xe5,0xed,0xe0,0
+
+vu_no_label_ru db 0xcd,0xe5,0xf2,0

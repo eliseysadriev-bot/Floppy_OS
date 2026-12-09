@@ -761,7 +761,8 @@ draw_desktop_scene:
 ; Кнопка Floppy: обычная или вдавленная (pressed = 1)
 draw_button:
     pushad
-    RECT 40, 36, 180, 56, C_WHITE
+    mov eax,36
+    call wp_button_back
     cmp byte [pressed], 1
     je .p
     CRECT 24, 22, 106, 44, C_BLACK, 2, 1, 1, 2
@@ -2549,8 +2550,8 @@ drag_start:
 .nm5:
     cmp byte [d_ctx], 6
     jne .nm6
-    mov dword [dr_minw], 576           ; Settings: чтобы всё влезало
-    mov dword [dr_minh], 440
+    mov dword [dr_minw], 584           ; Settings: чтобы всё влезало
+    mov dword [dr_minh], 456
 .nm6:
     cmp byte [d_ctx], 7
     jne .nm7
@@ -2610,8 +2611,11 @@ drag_move:
     sub eax, [dr_ox]
     jge .x1
     xor eax, eax
-.x1:mov ecx, 792
+.x1:mov ecx,[VID_DRAW_W]
     sub ecx, [mw]
+    jns .max_x_ready
+    xor ecx,ecx
+.max_x_ready:
     cmp eax, ecx
     jle .x2
     mov eax, ecx
@@ -2620,8 +2624,11 @@ drag_move:
     sub edx, [dr_oy]
     jge .y1
     xor edx, edx
-.y1:mov ecx, 592
+.y1:mov ecx,[VID_DRAW_H]
     sub ecx, [mh]
+    jns .max_y_ready
+    xor ecx,ecx
+.max_y_ready:
     cmp edx, ecx
     jle .y2
     mov edx, ecx
@@ -2645,7 +2652,7 @@ drag_move:
     cmp eax, [dr_minw]
     jge .w1
     mov eax, [dr_minw]
-.w1:mov ecx, 792
+.w1:mov ecx,[VID_DRAW_W]
     sub ecx, [mx0]
     cmp eax, ecx
     jle .w2
@@ -2664,7 +2671,7 @@ drag_move:
     cmp edx, [dr_minh]
     jge .h1
     mov edx, [dr_minh]
-.h1:mov ecx, 592
+.h1:mov ecx,[VID_DRAW_H]
     sub ecx, [my0]
     cmp edx, ecx
     jle .h2
@@ -4073,6 +4080,11 @@ mouse_event:
     jne .native_down
     jmp .other_down
 .native_format_check:
+    cmp byte [fz_hown],4
+    jne .native_format_modal
+    cmp byte [d2_tr],0
+    jne .native_down
+.native_format_modal:
     cmp byte [dk_confirm], 0
     jne .native_down
     jmp .other_down
@@ -4126,7 +4138,16 @@ mouse_event:
     jz .native_redraw
     call fz_top
 .native_redraw:
-    cmp byte [title_down], 236
+    cmp byte [title_down],217
+    jne .native_clock_feedback
+    cmp byte [dk_confirm],0
+    jne .native_full_redraw
+    call frame_begin
+    call tr_title_draw
+    call frame_end
+    jmp .r
+.native_clock_feedback:
+    cmp byte [title_down],236
     jne .native_full_redraw
     call frame_begin
     call ck_title_draw
@@ -5008,6 +5029,13 @@ mouse_event:
     mov byte [d2_err], 0
     jmp .native_cancel
 .native_dk:
+    cmp al,217
+    jne .native_dk_modal
+    cmp byte [fz_hown],4
+    jne .native_dk_modal
+    call tr_press
+    jmp .r
+.native_dk_modal:
     call dk_confirm_press
     jmp .r
 .native_dlg:
@@ -6267,6 +6295,7 @@ display_host:
     dd m_btn,btn_old,cu_kind,d2_st,d2_dlg,d2_err,d2_paint,d2_itge,d2_text
     dd cursor_hide,cursor_show,sys_dsk,calc_w,calc_h,mouse_wheel_delta,sb_n
     dd sys_modal_outline,display_modal
+    dd st_open,wp_pick,wp_active,render_desktop_valid,wp_desktop_hit,ab_pic
 s_view_tab db 'View',0
 s_view_tab_ru db 0xC2,0xE8,0xE4,0
 %include "src/boot/bootmenu.asm"

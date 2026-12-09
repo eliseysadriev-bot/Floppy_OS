@@ -380,7 +380,8 @@ ab_press:
 ; Кнопка About на рабочем столе под кнопкой Floppy: обычная или вдавленная (pressed = 2)
 draw_about_btn:
     pushad
-    RECT 40, 100, 180, 56, C_WHITE
+    mov eax,100
+    call wp_button_back
     cmp byte [pressed], 2
     je .p
     CRECT 24, 54, 106, 76, C_BLACK, 2, 1, 1, 2

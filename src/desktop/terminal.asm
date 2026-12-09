@@ -1842,13 +1842,7 @@ tr_draw:
     mov dword [r_c], C_BLACK
     mov esi, s_trt
     call draw_big
-    mov eax, [tr_x]
-    add eax, [tr_w]
-    sub eax, 32
-    mov ebx, [tr_y]
-    add ebx, 8
-    xor edi, edi
-    call xbtn
+    call tr_title_draw
     call tr_body
     mov eax, [tr_x]
     mov ebx, [tr_y]
@@ -2335,3 +2329,24 @@ tr_ftab:
     TC "tvos", tv_enter
     TC "dos", cmd_dos
     db 0
+
+; Same captured title-button feedback used by Clock and other native windows.
+tr_title_draw:
+    pushad
+    xor edi,edi
+    cmp byte [dk_confirm],0
+    jne .draw
+    cmp byte [title_down],217
+    jne .draw
+    cmp byte [t_id],217
+    jne .draw
+    inc edi
+.draw:
+    mov eax,[tr_x]
+    add eax,[tr_w]
+    sub eax,32
+    mov ebx,[tr_y]
+    add ebx,8
+    call xbtn
+    popad
+    ret

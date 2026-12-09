@@ -16,7 +16,8 @@ try:
         fixture(d,'broken.pcf',b'PCF1'+struct.pack('<III',800,600,0))
         d.call('st_open');d.resume()
         shot('settings-before-pick')
-        click(readstate('st_x')+300,readstate('st_y')+148)
+        click(readstate('st_x')+480,readstate('st_y')+106)
+        click(readstate('st_x')+100,readstate('st_y')+371)
         shot('settings-after-pick')
         assert readstate('d2_dlg',1)==2 and readstate('dl_app',1)==4,{n:readstate(n,1) for n in ('st_sub','st_sec','t_id','d2_dlg','dl_app','ui_pending','ui_btn_id','ui_btn_owner')}
         d=Debug();i=rowname(d,'walltest.pcf');d.resume()

@@ -33,7 +33,8 @@ power_ask:
 
 power_button_draw:
     pushad
-    RECT 40, 228, 180, 56, C_WHITE
+    mov eax,228
+    call wp_button_back
     cmp byte [pressed], 4
     je .pressed
     CRECT 24, 118, 106, 140, C_BLACK, 2, 1, 1, 2

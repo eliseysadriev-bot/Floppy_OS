@@ -33,18 +33,6 @@ video_boot_start:
     jne .enumerate
     cmp byte [0x7200+164],1
     jne .enumerate
-    cmp byte [0x7200+166],2
-    jne .config
-    mov al,[0x7200+174]
-    mov [0x7200+165],al
-    mov al,[0x7200+175]
-    mov [0x7200+167],al
-    mov eax,[0x7200+176]
-    mov [0x7200+168],eax
-    mov ax,[0x7200+180]
-    mov [0x7200+172],ax
-    mov byte [0x7200+166],0
-    call .save
 .config:
     mov al,[0x7200+165]
     cmp al,4
@@ -56,10 +44,10 @@ video_boot_start:
     mov [VIDEO_BOOT_INFO+20],ax
     mov ax,[0x7200+172]
     mov [VIDEO_BOOT_INFO+22],ax
-    cmp byte [0x7200+166],1
-    jne .enumerate
-    mov byte [0x7200+166],2
-    mov byte [VIDEO_BOOT_INFO+24],1
+    ; Consume legacy trial markers without showing a post-boot question.
+    cmp byte [0x7200+166],0
+    je .enumerate
+    mov byte [0x7200+166],0
     call .save
 .enumerate:
     mov di,0x5000

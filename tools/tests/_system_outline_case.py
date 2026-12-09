@@ -20,7 +20,7 @@ try:
     release();assert state()==((x+64,y+48),1),state();x+=64;y+=48
     move(x+100,y+18);press();move(x+164,y+66);key('esc',.5);release();assert state()==((x,y),2),state()
     d=Debug();assert d.get('vu_trial',1)==1;d.put('vu_seconds',999);d.call('vu_tick');assert int.from_bytes(d.read(COUNT,4),'little')==2;d.write(entry,original);d.resume();shot('system-native-outline-finished')
-    d=Debug();d.call('vu_keep');assert d.get('display_modal',1)==0;d.resume()
+    d=Debug();d.call('vu_confirm_cancel');assert d.get('display_modal',1)==0;d.resume()
     print('PASS native XOR move: zero scene redraws while held and during countdown; one redraw on release; Escape cancels only the move',flush=True)
 finally:
     if q.poll() is None:cmd('quit')

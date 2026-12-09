@@ -6,8 +6,8 @@ try:
     for ru in [0,1]:
         d=Debug();d.put('ui_ru',ru,1);d.call('redraw');x=d.get('st_x');y=d.get('st_y');d.resume()
         for popup in [False,True]:
-            for tab,dx in [(0,50),(1,200),(2,380)]:
-                click(x+500,y+106);assert readstate('st_sec',1)==3
+            for tab,dx in [(0,50),(1,150),(2,250),(4,480)]:
+                click(x+350,y+106);assert readstate('st_sec',1)==3
                 if popup:click(x+530,y+155);assert readstate('vu_drop',1)==1
                 click(x+dx,y+106);assert readstate('st_sec',1)==tab,(ru,popup,tab,readstate('st_sec',1))
                 assert readstate('vu_drop',1)==0

@@ -188,6 +188,7 @@ wp_reload:
     ret
 
 wp_draw:
+    call VIDUI_WALLDRAW
     cmp byte [wp_active], 1
     jne .done
     mov esi, WP_PIXELS
@@ -201,20 +202,24 @@ wp_draw:
 .done:
     ret
 
-wp_button:
-    pushad
-    mov al, 255
-    mov dl, 19
-    call ui_button_state
-    xor eax, eax
-    call st_rowy
-    mov ebx, eax
-    mov eax, 240
-    mov ecx, 224
-    mov edx, 36
-    mov esi, wp_browse_label
-    call wbtn
-    popad
+wp_desktop_hit:
+    call hit
+    test al,al
+    jnz .no
+    cmp byte [aw_hover],0
+    jne .no
+    cmp byte [fz_hown],0
+    jne .no
+    cmp byte [d2_ist],0
+    jne .no
+    cmp byte [tv_active],0
+    jne .no
+    cmp byte [com_active],0
+    jne .no
+    stc
+    ret
+.no:
+    clc
     ret
 
 wp_label db 'Set wallpaper',0
@@ -230,3 +235,31 @@ wp_width dd 0
 wp_height dd 0
 wp_loading db 0
 wp_failed db 0
+
+; Restore the retained background before repainting a desktop button.
+; Erasing with white would leave a visible rectangle on custom wallpapers.
+; EAX = top of the original 180x56 damage rectangle.
+wp_button_back:
+    pushad
+    mov ebx,eax
+    cmp byte [render_desktop_valid],0
+    je .legacy
+    mov edi,eax
+    imul eax,VID_ROW
+    add eax,RENDER_DESKTOP+40*4
+    mov ebx,VID_ROW
+    mov esi,40
+    mov ecx,180
+    mov edx,56
+    call frame_copy
+    popad
+    ret
+.legacy:
+    mov dword [r_x],40
+    mov [r_y],ebx
+    mov dword [r_w],180
+    mov dword [r_h],56
+    mov dword [r_c],C_WHITE
+    call fill_rect
+    popad
+    ret

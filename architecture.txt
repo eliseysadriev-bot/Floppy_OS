@@ -120,8 +120,9 @@ See src/include/hibernate_layout.inc for the authoritative constants.
 
 Boot flow:
 - src/boot/boot.asm uses BIOS INT 13h extensions to read the kernel/modules.
-- It calls the real-mode entry at physical 0x2F400. bootmenu.asm still exists
-  and implements boot selection; the GUI loading cover is a separate layer.
+- It calls the real-mode entry at physical 0x2F400. bootmenu.asm records
+  the BIOS drive and returns immediately; there is no selection menu. The
+  protected-mode GUI loading cover remains a separate layer.
 - It reads BIOS memory/font information and runs the boot16 VBE selector.
   The default is 1024x768, 256 colors; saved modes are validated. It then
   enables A20, installs a flat GDT, enters protected mode and jumps to 0x10000.
@@ -527,7 +528,8 @@ the old image, preserves filesystem context and stretches tagged RGB pixels
 to VID_WALLPAPER with the current logical display size and 4096-byte pitch.
 WP_XMAP at 0x2E3000 holds at most 1024 offsets, after the Russian dictionary.
 
-Settings has Wallpaper...; ordinary PCF files expose Set wallpaper in FloFile.
+Settings has a localized Wallpaper tab with Choose picture; ordinary PCF
+files also expose Set wallpaper in FloFile.
 The append-only wallpaper_api shared variable dispatches the FloFile action
 without extending the full kernel jump table. SETG bytes 32..57 contain WALL,
 active/disk bytes, parent ID and a 16-byte terminated filename. Old settings
@@ -785,3 +787,68 @@ _view_tabs_case.py checks one-click round trips in EN/RU with and without a popu
 
 The active display confirmation also blocks desktop-clock repainting, like
 other native modal windows, so the clock cannot draw through a moved System.
+
+2026-12-09: Wallpaper Settings and automatic boot.
+The real-mode bootmenu.asm entry at 0x2F400 now only records the BIOS drive,
+clears its old chaining marker and returns. Boot requires no menu or Enter.
+The protected-mode striped System/loading screen remains unchanged.
+
+Wallpaper has its own localized fifth Settings tab. Native Settings tabs use
+compact labels to retain the original 584-pixel window and full font size.
+An empty-desktop right click opens a native Wallpaper context action. Button
+capture commits on release inside and cancels outside. The background-color
+handle shares vu_slider_handle with View: FloPaint's 10x24 rectangle, white
+2-pixel inset and 4-pixel track. Stops snap; hand capture continues outside.
+The image file picker is only in this tab, not in the old Theme section.
+
+src/desktop/wallpaper_settings.asm is included in display_manager.asm, not the
+fixed kernel. Host entries +172..192 bind native Settings, picker, wallpaper
+state/cache, desktop hit testing and the exact About logo source (ab_pic).
+Private module entries +0x4C/+0x51 draw/hit tabs and draw built-in backgrounds.
+The original shared KAPI/application entry offsets have not changed.
+
+SETG+192 stores WPA1, followed by built-in style and color stop bytes. WALL at
+32 still stores the custom PCF file descriptor; VIEW and window preferences
+retain their existing offsets. Custom PCF pixels are never recolored. Native
+built-ins are stripes, turquoise with blue circles/squares, and repeated About
+logos. They are drawn only when the retained desktop is invalidated.
+Desktop button damage rectangles restore from RENDER_DESKTOP rather than
+white. Their own faces, shadows and pressed behavior remain native.
+
+_wallpaper_settings_case.py covers desktop context capture, EN/RU controls,
+release-outside cancellation, captured color stops and the native image dialog.
+_wallpaper_background_case.py checks direct boot with no key, circle/square
+pixels, damage restoration for all four desktop buttons and a cold reboot.
+
+2026-12-09: Display Apply confirmation and native drag bounds.
+Apply is captured until release inside. It opens the native draggable System
+window BEFORE saving or rebooting. Cancel and No dismiss without saving;
+OK starts the existing unsaved-document/close sequence and then commits and
+reboots. File/Exit, X and Escape cancel; Enter confirms. Button inversion
+follows held-inside state. The dialog uses the native File row, title line,
+outline movement, hand cursor and standard three-button spacing.
+
+New commits write VIEW target/confirmed values together with pending byte 0.
+boot16.inc consumes legacy pending markers without requesting a postboot
+answer. There is no postboot display question, countdown or timed rollback.
+Supported VBE dimensions and pixel formats are still validated by the BIOS
+mode selection code. _view_confirm_case.py tests both languages, Cancel/No,
+outside-release cancellation, actual OK reboot and stable mode afterward.
+
+The legacy background-color row was removed from Theme/Main; three remaining
+cursor/clock rows distribute over the window height. Background color lives
+only in Wallpaper. Settings minimum is 584x456 to fit its native controls.
+Native drag_move now clamps against VID_DRAW_W/H instead of 792/592. Negative
+position limits for a maximized window are clamped to zero. A maximized window
+stays at the screen origin when its title is dragged; restore retains its prior
+rectangle. This fixes Settings and FloCalc without special per-app movement.
+_settings_geometry_case.py and _calc_max_drag_case.py exercise the mouse-driven
+resize/move/maximize/restore sequences, rather than only direct API calls.
+
+2026-12-09: FloTerm title-close capture.
+Terminal's close hit 217 shares a legacy ID with the disk-format modal. The
+kernel now scopes 217 to floating owner 4 before routing its captured release
+to tr_press. Disks keep the existing modal route. tr_title_draw uses the same captured title_down/t_id convention and xbtn
+as Clock. Held hover updates repaint only the title button,
+matching Clock, and release outside cancels instead of closing immediately.
+_terminal_close_case.py checks retained background pixels and both release paths.

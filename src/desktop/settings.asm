@@ -228,10 +228,16 @@ st_label_at:
 
 ; Расстояние между строками (от верха окна 48): зависит от высоты окна -> eax
 st_pitch:
-    mov eax, [st_h]
-    sub eax, 136
-    shr eax, 2
-    and eax, -2
+    push edx
+    push ecx
+    mov eax,[st_h]
+    sub eax,136
+    xor edx,edx
+    mov ecx,3
+    div ecx
+    and eax,-2
+    pop ecx
+    pop edx
     ret
 
 ; Верх строки eax (0..3) -> eax
@@ -365,49 +371,10 @@ st_draw:
     mov ebx, [st_y]
     add ebx, 8
     call xbtn
-    mov eax, 16                         ; вкладки
-    mov ebx, 88
-    mov ecx, 88
-    mov edx, 36
-    mov esi, s_tab0
-    xor edi, edi
-    cmp byte [st_sec], 0
-    jne .v0
-    inc edi
-.v0:call wbtn
-    mov eax, 112
-    mov ecx, 208
-    mov esi, s_tab1
-    xor edi, edi
-    cmp byte [st_sec], 1
-    jne .v1
-    inc edi
-.v1:call wbtn
-    mov eax, 328
-    mov ecx, 120
-    mov esi, s_tab2
-    xor edi, edi
-    cmp byte [st_sec], 2
-    jne .v2
-    inc edi
-.v2:call wbtn
-    cmp byte [display_loaded],0
-    je .without_view
-    mov eax,456
-    mov ecx,88
-    mov esi,s_view_tab
-    cmp byte [ui_ru],0
-    je .view_tab_label
-    mov esi,s_view_tab_ru
-.view_tab_label:
-    xor edi,edi
+    xor eax,eax
+    call VIDUI_TABS
     cmp byte [st_sec],3
-    jne .view_tab
-    inc edi
-.view_tab:
-    call wbtn
-    cmp byte [st_sec],3
-    jne .without_view
+    jb .without_view
     call VIDUI_DRAW
     call st_menudraw
     popad
@@ -417,17 +384,7 @@ st_draw:
     je .rg
     cmp byte [st_sec], 0
     jne .tm
-    call wp_button
-    xor eax, eax                        ; цвет рабочего стола
-    call st_rowy
-    mov [sk_y], eax
-    movzx eax, byte [dk_theme]
-    mov [sk_idx], eax
-    mov dword [sk_pal], 3
-    mov dword [sk_nm], dk_names
-    mov dword [sk_lb], s_st_desk
-    call st_pick
-    mov eax, 1                          ; цвет курсора
+    xor eax,eax                        ; cursor color
     call st_rowy
     mov [sk_y], eax
     movzx eax, byte [cu_theme]
@@ -436,13 +393,13 @@ st_draw:
     mov dword [sk_nm], cu_names
     mov dword [sk_lb], s_st_ccol
     call st_pick
-    mov eax, 2                          ; размер курсора
+    mov eax, 1                          ; cursor size
     call st_rowy
     mov ebx, eax
     mov esi, s_st_csize
     call st_label
     call st_slider
-    mov eax, 3                          ; часы
+    mov eax, 2                          ; clock
     call st_rowy
     mov ebx, eax
     push ebx
@@ -634,7 +591,7 @@ st_menudraw:
 ; Ползунок размера курсора как в FloPaint, только крупнее: линия и ручка; число справа. Тянется на всю ширину окна
 st_slider:
     pushad
-    mov eax, 2
+    mov eax, 1
     call st_rowy
     add eax, 36
     mov [sk_y], eax                     ; верх полосы ползунка
@@ -783,56 +740,22 @@ st_hit:
     je .y
     mov al, 167
     jmp .y
-.nf:cmp edi, 88                         ; полоса вкладок
+.nf:cmp edi,88
     jb .in
-    cmp edi, 124
+    cmp edi,124
     ja .rw
-    mov bl, 1
-    cmp esi, 16
-    jb .in
-    cmp esi, 104
-    jbe .tb
-    mov bl, 2
-    cmp esi, 112
-    jb .in
-    cmp esi, 320
-    jbe .tb
-    mov bl, 3
-    cmp esi, 328
-    jb .in
-    cmp esi, 448
-    jbe .tb
-    cmp byte [display_loaded],0
-    je .in
-    mov bl,4
-    cmp esi,456
-    jb .in
-    cmp esi,544
-    ja .in
-.tb:mov [st_sub], bl
-    mov al, 255
+    mov eax,1
+    call VIDUI_TABS
     jmp .y
 .rw:
     cmp byte [st_sec],3
-    jne .old_rows
+    jb .old_rows
     call VIDUI_HIT
     jmp .y
 .old_rows:
     cmp byte [st_sec], 1
     je .tmr
     ja .rgr
-    mov eax, edi
-    sub eax, 132
-    cmp eax, 36
-    jae .not_wallpaper
-    cmp esi, 240
-    jb .not_wallpaper
-    cmp esi, 464
-    jae .not_wallpaper
-    mov byte [st_sub], 40
-    mov al, 255
-    jmp .y
-.not_wallpaper:
     call st_pitch
     mov ecx, eax
     mov eax, edi
@@ -844,10 +767,10 @@ st_hit:
     jl .in
     cmp edx, 36
     jae .in
-    cmp eax, 2
+    cmp eax, 1
     je .sl
     ja .ck
-    lea ebx, [eax * 2 + 248]
+    mov ebx,250
     cmp esi, 16
     jb .in
     cmp esi, 56
@@ -892,7 +815,7 @@ st_hit:
     ja .in
     mov al, 252
     jmp .y
-.ck:cmp eax, 3
+.ck:cmp eax, 2
     ja .in
     cmp esi, 16
     jb .in
@@ -956,31 +879,23 @@ st_hit:
 st_press:
     cmp al,255
     jne .old_press
-    cmp byte [st_sub],4
-    jne .view_action
-    mov byte [st_sec],3
-    jmp redraw
-.view_action:
-    cmp byte [st_sub],3
+    cmp byte [st_sub],5
     ja .view_control
-    cmp byte [st_sec],3
-    jne .old_press
     call VIDUI_ABORT
-    jmp .old_press
+    mov al,[st_sub]
+    dec al
+    mov [st_sec],al
+    cmp al,1
+    jne .tab_draw
+    call dt_read
+.tab_draw:
+    jmp redraw
 .view_control:
     cmp byte [st_sec],3
-    jne .old_press
+    jb .old_press
     call VIDUI_PRESS
     ret
 .old_press:
-    cmp al, 255
-    jne .not_wallpaper
-    cmp byte [st_sub], 40
-    jne .not_wallpaper
-    mov dl, 19
-    call ui_button_capture
-    jmp redraw
-.not_wallpaper:
     cmp al, TV_SETTINGS_HIT
     jne .region
     mov byte [st_menu], 0
@@ -1305,7 +1220,8 @@ pal_rgb:
 ; Кнопка Settings на рабочем столе под About: обычная или вдавленная (pressed = 3)
 draw_settings_btn:
     pushad
-    RECT 40, 164, 180, 56, C_WHITE
+    mov eax,164
+    call wp_button_back
     cmp byte [pressed], 3
     je .p
     CRECT 24, 86, 106, 108, C_BLACK, 2, 1, 1, 2
