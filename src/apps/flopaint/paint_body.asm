@@ -54,6 +54,7 @@ paint_open:
     mov dword [pa_col], VID_INDEX_FLAG
     mov dword [pa_pick_pos],0
     call paint_new
+    call pa_picker_sync
     call wait_end
     jmp redraw
 .r: ret
@@ -582,12 +583,98 @@ pa_colset:
     mov edx,179
     cmp eax,edx
     cmovg eax,edx
-    mov [pa_pick_pos],eax
     call pa_rainbow_color
+    cmp eax,[pa_col]
+    je .same_color
     mov [pa_col],eax
+    call pa_picker_sync
     call pa_palette
+.same_color:
     popad
     ret
+
+; Match the selected/sample color to one stable position per visible color band.
+; High-color samples keep their exact RGB even when the hue strip is approximate.
+pa_picker_sync:
+    pushad
+    mov eax,[pa_col]
+    call VID_COLOR
+    mov [pa_pick_rgb],eax
+    mov dword [pa_pick_best],0x7fffffff
+    mov dword [pa_pick_value],-1
+    mov dword [pa_pick_prev],-1
+    xor ebp,ebp
+.row:
+    mov eax,ebp
+    call pa_rainbow_color
+    cmp eax,[pa_pick_value]
+    jne .candidate
+    mov edx,[pa_pick_end]
+    inc edx
+    cmp ebp,edx
+    jne .next
+    mov [pa_pick_end],ebp
+    jmp .next
+.candidate:
+    cmp eax,[pa_pick_prev]
+    je .next
+    mov [pa_pick_prev],eax
+    mov [pa_pick_candidate],eax
+    call VID_COLOR
+    mov ebx,eax
+    mov edx,[pa_pick_rgb]
+    and eax,255
+    and edx,255
+    sub eax,edx
+    imul eax,eax
+    mov edi,eax
+    mov eax,ebx
+    shr eax,8
+    and eax,255
+    mov edx,[pa_pick_rgb]
+    shr edx,8
+    and edx,255
+    sub eax,edx
+    imul eax,eax
+    add edi,eax
+    shr ebx,16
+    mov eax,[pa_pick_rgb]
+    shr eax,16
+    sub eax,ebx
+    imul eax,eax
+    add edi,eax
+    cmp edi,[pa_pick_best]
+    jae .next
+    mov [pa_pick_best],edi
+    mov eax,[pa_pick_candidate]
+    mov [pa_pick_value],eax
+    mov [pa_pick_start],ebp
+    mov [pa_pick_end],ebp
+.next:
+    inc ebp
+    cmp ebp,180
+    jb .row
+    mov eax,[pa_pick_start]
+    add eax,[pa_pick_end]
+    shr eax,1
+    mov [pa_pick_pos],eax
+    cmp dword [VID_COLORS],2
+    jbe .bounded
+    cmp byte [pa_link],0
+    je .done
+.bounded:
+    mov eax,[pa_pick_value]
+    mov [pa_col],eax
+.done:
+    popad
+    ret
+pa_pick_rgb dd 0
+pa_pick_best dd 0
+pa_pick_value dd 0
+pa_pick_prev dd 0
+pa_pick_candidate dd 0
+pa_pick_start dd 0
+pa_pick_end dd 0
 
 pa_frame:
     pushad
@@ -2116,6 +2203,7 @@ paint_press:
     add edx, eax
     mov eax,[PA_CANVAS+edx*4]
     mov [pa_col], eax
+    call pa_picker_sync
     call pa_tools
     call pa_palette
     jmp .r
@@ -2394,6 +2482,7 @@ paint_open_link:
     mov byte [pa_dsk], 0xFF
     mov byte [pa_nm], 0
     mov byte [pa_dirty], 0
+    call pa_picker_sync
     call redraw
     popad
     ret

@@ -6027,6 +6027,17 @@ com_cursor:
 
 ; Use the same XOR border as ordinary windows; retain their drag context.
 com_dialog_outline:
+    push ecx
+    push edx
+    mov ecx,384
+    mov edx,216
+    call sys_modal_outline
+    pop edx
+    pop ecx
+    ret
+
+; EAX/EBX origin, ECX/EDX size; share the native XOR outline implementation.
+sys_modal_outline:
     pushad
     push dword [dr_nx]
     push dword [dr_ny]
@@ -6035,8 +6046,8 @@ com_dialog_outline:
     push dword [r_fn]
     mov [dr_nx], eax
     mov [dr_ny], ebx
-    mov dword [dr_w], 384
-    mov dword [dr_h], 216
+    mov [dr_w],ecx
+    mov [dr_h],edx
     call outline
     pop dword [r_fn]
     pop dword [dr_h]
@@ -6247,6 +6258,7 @@ display_tick:
     call VIDUI_TICK
 .done: ret
 display_loaded db 0
+display_modal db 0
 display_host:
     dd st_x,st_y,st_w,st_h,st_sub,st_sec
     dd st_box,st_label_at,wbtn,redraw,u32str,st_save,cmd_reboot
@@ -6254,6 +6266,7 @@ display_host:
     dd paint_exit,itge_exit,text_exit,cwin,wm_file,xbtn,wm_menu,fz_active
     dd m_btn,btn_old,cu_kind,d2_st,d2_dlg,d2_err,d2_paint,d2_itge,d2_text
     dd cursor_hide,cursor_show,sys_dsk,calc_w,calc_h,mouse_wheel_delta,sb_n
+    dd sys_modal_outline,display_modal
 s_view_tab db 'View',0
 s_view_tab_ru db 0xC2,0xE8,0xE4,0
 %include "src/boot/bootmenu.asm"

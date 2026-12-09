@@ -961,6 +961,13 @@ st_press:
     mov byte [st_sec],3
     jmp redraw
 .view_action:
+    cmp byte [st_sub],3
+    ja .view_control
+    cmp byte [st_sec],3
+    jne .old_press
+    call VIDUI_ABORT
+    jmp .old_press
+.view_control:
     cmp byte [st_sec],3
     jne .old_press
     call VIDUI_PRESS
@@ -1542,6 +1549,8 @@ draw_clock:
 
 ; Что-то лежит поверх места, где часы? CF = 1: да
 clock_covered:
+    cmp byte [display_modal],0
+    jne .y
     cmp byte [d2_ck], 0
     jne .y
     cmp byte [d2_tr], 0

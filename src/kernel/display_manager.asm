@@ -107,6 +107,9 @@ vu_init:
     shr eax,1
     mov [vu_modal_y],eax
     call vu_modes
+    VUPTR edx,168
+    mov al,[vu_trial]
+    mov [edx],al
     popad
     ret
 
@@ -743,7 +746,11 @@ vu_tick:
     cmp eax,[vu_seconds]
     je .done
     mov [vu_seconds],eax
-    VUCALL 36
+    cmp byte [vu_modal_down],4
+    je .done
+    VUCALL 136
+    call vu_countdown_draw
+    VUCALL 140
     jmp .done
 .revert:
     call vu_revert
@@ -819,6 +826,7 @@ vu_tick:
     ret
 
 vu_revert:
+    call vu_outline_cancel
     mov al,[vu_cfg+14]
     mov [vu_cfg+5],al
     mov al,[vu_cfg+15]
@@ -832,6 +840,7 @@ vu_revert:
     VUCALL 48
     ret
 vu_keep:
+    call vu_outline_cancel
     mov al,[vu_cfg+5]
     mov [vu_cfg+14],al
     mov al,[vu_cfg+7]
@@ -842,6 +851,8 @@ vu_keep:
     mov [vu_cfg+20],ax
     mov byte [vu_cfg+6],0
     mov byte [vu_trial],0
+    VUPTR edx,168
+    mov byte [edx],0
     VUCALL 44
     VUCALL 36
     ret
@@ -898,21 +909,7 @@ vu_overlay:
     mov esi,vu_keep_label
     call vu_localize
     call draw_big
-    mov edi,vu_countdown
-    mov eax,[vu_seconds]
-    call u32str
-    mov esi,vu_seconds_label
-    call vu_localize
-.copy:
-    lodsb
-    stosb
-    test al,al
-    jnz .copy
-    mov eax,[cw_y]
-    add eax,130
-    mov [t_y],eax
-    mov esi,vu_countdown
-    call draw_big
+    call vu_countdown_draw
     mov eax,16
     mov ebx,184
     mov ecx,184
@@ -934,9 +931,62 @@ vu_overlay:
     inc edi
 .revert_button:
     VUCALL 32
+    cmp byte [vu_modal_down],4
+    jne .no_ghost
+    call vu_outline
+.no_ghost:
     popad
 .return:
     ret
+
+; Only the countdown field changes between mouse events.
+vu_countdown_draw:
+    pushad
+    mov eax,[vu_modal_x]
+    add eax,16
+    mov [r_x],eax
+    mov [t_x],eax
+    mov eax,[vu_modal_y]
+    add eax,130
+    mov [r_y],eax
+    mov [t_y],eax
+    mov dword [r_w],400
+    mov dword [r_h],32
+    mov dword [r_c],C_WHITE
+    call fill_rect
+    mov dword [r_c],C_BLACK
+    mov edi,vu_countdown
+    mov eax,[vu_seconds]
+    call u32str
+    mov esi,vu_seconds_label
+    call vu_localize
+.copy:
+    lodsb
+    stosb
+    test al,al
+    jnz .copy
+    mov esi,vu_countdown
+    call draw_big
+    popad
+    ret
+
+; Use the existing native System/DOS border, keeping all drag globals intact.
+vu_outline:
+    mov eax,[vu_ghost_x]
+    mov ebx,[vu_ghost_y]
+    mov ecx,432
+    mov edx,236
+    VUCALL 164
+    ret
+vu_outline_cancel:
+    cmp byte [vu_modal_down],4
+    jne .done
+    VUCALL 136
+    call vu_outline
+    mov byte [vu_modal_down],0
+    VUPTR edx,108
+    mov byte [edx],0
+.done:ret
 
 vu_modal_hit:
     xor eax,eax
@@ -1026,8 +1076,24 @@ vu_mouse:
     mov eax,[m_y]
     sub eax,[vu_modal_y]
     mov [vu_drag_y],eax
+    mov eax,[vu_modal_x]
+    mov [vu_ghost_x],eax
+    mov eax,[vu_modal_y]
+    mov [vu_ghost_y],eax
+    call vu_outline
     jmp .done
 .release:
+    cmp byte [vu_modal_down],0
+    je .done
+    cmp byte [vu_modal_down],4
+    jne .button_release
+    call vu_outline_cancel
+    mov eax,[vu_ghost_x]
+    mov [vu_modal_x],eax
+    mov eax,[vu_ghost_y]
+    mov [vu_modal_y],eax
+    jmp .draw
+.button_release:
     mov al,[vu_modal_down]
     mov byte [vu_modal_down],0
     VUPTR edx,108
@@ -1063,22 +1129,36 @@ vu_mouse:
     mov eax,[m_x]
     sub eax,[vu_drag_x]
     mov ebx,[VID_SW]
-    sub ebx,432
+    sub ebx,440
     xor ecx,ecx
     cmp eax,ecx
     cmovl eax,ecx
     cmp eax,ebx
     cmovg eax,ebx
-    mov [vu_modal_x],eax
-    mov eax,[m_y]
-    sub eax,[vu_drag_y]
+    and eax,-8
+    mov edx,[m_y]
+    sub edx,[vu_drag_y]
     mov ebx,[VID_SH]
-    sub ebx,236
-    cmp eax,ecx
-    cmovl eax,ecx
-    cmp eax,ebx
-    cmovg eax,ebx
-    mov [vu_modal_y],eax
+    sub ebx,244
+    cmp edx,ecx
+    cmovl edx,ecx
+    cmp edx,ebx
+    cmovg edx,ebx
+    and edx,-2
+    cmp eax,[vu_ghost_x]
+    jne .move_ghost
+    cmp edx,[vu_ghost_y]
+    je .done
+.move_ghost:
+    push eax
+    push edx
+    call vu_outline
+    pop edx
+    pop eax
+    mov [vu_ghost_x],eax
+    mov [vu_ghost_y],edx
+    call vu_outline
+    jmp .done
 .draw:
     VUCALL 36
 .done:
@@ -1094,6 +1174,15 @@ vu_key:
     cmp byte [vu_trial],0
     je vu_settings_key
     pushad
+    VUCALL 136
+    cmp al,27
+    jne .not_cancel_move
+    cmp byte [vu_modal_down],4
+    jne .revert
+    call vu_outline_cancel
+    VUCALL 36
+    jmp .done
+.not_cancel_move:
     cmp al,13
     je .keep
     cmp al,27
@@ -1107,6 +1196,7 @@ vu_key:
 .revert:
     call vu_revert
 .done:
+    VUCALL 140
     popad
     stc
     ret
@@ -1120,6 +1210,7 @@ vu_wait_app db 0
 vu_trial db 0
 vu_mouse_old db 0
 vu_modal_down db 0
+vu_pass_tab db 0
 vu_hover db 0
 vu_deadline dd 0
 vu_seconds dd 15
@@ -1127,6 +1218,8 @@ vu_modal_x dd 184
 vu_modal_y dd 182
 vu_drag_x dd 0
 vu_drag_y dd 0
+vu_ghost_x dd 0
+vu_ghost_y dd 0
 vu_countdown times 32 db 0
 vu_system db 'System',0
 vu_keep_label db 'Keep display settings?',0
@@ -1172,15 +1265,34 @@ vu_settings_mouse:
     cmp eax,60
     jae .popup_checked
 .close_popup:
+    mov byte [vu_pass_tab],0
+    mov ecx,edi
+    sub ecx,88
+    cmp ecx,36
+    ja .consume_popup
+    cmp esi,16
+    jb .consume_popup
+    cmp esi,544
+    ja .consume_popup
+    mov byte [vu_pass_tab],1
+.consume_popup:
     VUCALL 136
     mov byte [vu_drop],0
     mov byte [vu_list_drag],0
+    cmp byte [vu_pass_tab],1
+    je .tab_popup_closed
     VUPTR edx,104
     mov byte [edx],1
+.tab_popup_closed:
     VUCALL 36
     VUCALL 140
     popad
+    cmp byte [vu_pass_tab],1
+    je .pass_tab
     stc
+    ret
+.pass_tab:
+    clc
     ret
 .popup_checked:
     cmp byte [vu_drag],0
