@@ -19,9 +19,9 @@ ws_toggle:
     xor eax, eax
     stosd
     stosd
-    mov eax, 800
+    mov eax, [VID_DRAW_W]
     stosd
-    mov eax, 600
+    mov eax, [VID_DRAW_H]
     stosd
     jmp .done
 .restore:
@@ -142,47 +142,11 @@ ws_hit:
 
 ; Fullscreen FloCalc keypad. ESI=immutable 18-record table; output stays in RAM.
 calc_scale_grid:
+    cmp byte [display_loaded],0
+    jne VIDUI_CALC
     pushad
-    mov edi, 0x2E4000
-    mov ebp, 18
-.record:
-    movzx eax, word [esi]
-    sub eax, 16
-    imul eax, 192
-    xor edx, edx
-    mov ecx, 84
-    div ecx
-    add eax, 16
-    mov [edi], ax
-    movzx eax, word [esi+2]
-    sub eax, 164
-    imul eax, 84
-    xor edx, edx
-    mov ecx, 56
-    div ecx
-    add eax, 164
-    mov [edi+2], ax
-    movzx eax, word [esi+4]
-    add eax, 8
-    imul eax, 192
-    xor edx, edx
-    mov ecx, 84
-    div ecx
-    sub eax, 8
-    mov [edi+4], ax
-    movzx eax, word [esi+6]
-    add eax, 8
-    imul eax, 84
-    xor edx, edx
-    mov ecx, 56
-    div ecx
-    sub eax, 8
-    mov [edi+6], ax
-    mov ax, [esi+8]
-    mov [edi+8], ax
-    add esi, 10
-    add edi, 10
-    dec ebp
-    jnz .record
+    mov edi,0x2E4000
+    mov ecx,180/4
+    rep movsd
     popad
     ret

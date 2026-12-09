@@ -147,6 +147,8 @@ times 0x200 - ($ - $$) db 0
 times 0x600 - ($ - $$) db 0
 
 start:
+    mov fs,ax
+    mov gs,ax
     cld
     call hibernate_init
     ; После BIOS-чтения itge + FloCalendar переносим календарь из временного
@@ -170,6 +172,7 @@ start:
     call com_load
     call scan_disks
     call boot_main
+    call display_load
     call hibernate_boot                 ; a valid saved session resumes directly
     call bs_progress
     call st_load
@@ -180,6 +183,7 @@ start:
     call calendar_reload_ata
     call bs_progress
     call sys_install
+    call display_install
     call bs_progress
     call app_sync_files
     call si_error_guide
@@ -240,6 +244,7 @@ desktop_loop:
     call com_tick
     call cursor_show
 .no_com_slice:
+    call display_tick
     call clock_tick
     cmp byte [m_dirty], 0
     je .main
@@ -362,6 +367,11 @@ keys:
     call cursor_show
     jmp .l
 .desktop_key:
+    cmp byte [display_loaded],0
+    je .display_key_pass
+    call VIDUI_KEY
+    jc .l
+.display_key_pass:
     cmp byte [pw_open], 0
     je .not_power_key
     call cursor_hide
@@ -560,19 +570,23 @@ draw_desktop_scene:
     je .background
     mov esi, RENDER_DESKTOP
     mov edi, RENDER_CANVAS
-    mov ecx, 800*600/4
+    mov ecx, VID_FRAME_BYTES/4
     rep movsd
     mov dword [r_x], 0
     mov dword [r_y], 0
-    mov dword [r_w], 800
-    mov dword [r_h], 600
+    mov eax,[VID_DRAW_W]
+    mov [r_w],eax
+    mov eax,[VID_DRAW_H]
+    mov [r_h],eax
     call render_mark
     jmp .buttons
 .background:
     mov dword [r_x], 0
     mov dword [r_y], 0
-    mov dword [r_w], 800
-    mov dword [r_h], 600
+    mov eax,[VID_DRAW_W]
+    mov [r_w],eax
+    mov eax,[VID_DRAW_H]
+    mov [r_h],eax
     mov dword [r_c], 3
     cmp byte [editor_palette_active], 0
     je .desktop_fill
@@ -585,7 +599,8 @@ draw_desktop_scene:
     mov [r_x], eax
     mov dword [r_y], 0
     mov dword [r_w], 2
-    mov dword [r_h], 600
+    mov eax,[VID_DRAW_H]
+    mov [r_h],eax
     mov dword [r_c], 4
     cmp byte [editor_palette_active], 0
     je .stripe_fill
@@ -593,17 +608,64 @@ draw_desktop_scene:
 .stripe_fill:
     call fill_rect
     inc ebx
-    cmp ebx, 200
+    mov eax,[VID_DRAW_W]
+    shr eax,2
+    cmp ebx,eax
     jb .s
-    CRECT 13, 13, 388, 290, C_BLACK, 3, 2, 2, 4     ; окно: жёсткая тень
-    CRECT 8, 8, 383, 285, C_BLACK, 3, 2, 2, 4
-    CRECT 9, 9, 382, 284, C_WHITE, 2, 1, 1, 3
+    mov dword [cr_x0],13
+    mov dword [cr_y0],13
+    mov eax,[VID_DRAW_W]
+    shr eax,1
+    sub eax,12
+    mov [cr_x1],eax
+    mov eax,[VID_DRAW_H]
+    shr eax,1
+    sub eax,10
+    mov [cr_y1],eax
+    mov dword [cr_c],0
+    mov dword [cr_tl],3
+    mov dword [cr_tr],2
+    mov dword [cr_bl],2
+    mov dword [cr_br],4
+    call crect
+    mov dword [cr_x0],8
+    mov dword [cr_y0],8
+    mov eax,[VID_DRAW_W]
+    shr eax,1
+    sub eax,17
+    mov [cr_x1],eax
+    mov eax,[VID_DRAW_H]
+    shr eax,1
+    sub eax,15
+    mov [cr_y1],eax
+    mov dword [cr_c],0
+    mov dword [cr_tl],3
+    mov dword [cr_tr],2
+    mov dword [cr_bl],2
+    mov dword [cr_br],4
+    call crect
+    mov dword [cr_x0],9
+    mov dword [cr_y0],9
+    mov eax,[VID_DRAW_W]
+    shr eax,1
+    sub eax,18
+    mov [cr_x1],eax
+    mov eax,[VID_DRAW_H]
+    shr eax,1
+    sub eax,16
+    mov [cr_y1],eax
+    mov dword [cr_c],15
+    mov dword [cr_tl],2
+    mov dword [cr_tr],1
+    mov dword [cr_bl],1
+    mov dword [cr_br],3
+    call crect
     call wp_draw
     cmp byte [render_ready], 0
     je .buttons
     mov esi, RENDER_CANVAS
     mov edi, RENDER_DESKTOP
-    mov ecx, 800*600/4
+    mov ecx, VID_FRAME_BYTES/4
     rep movsd
     mov byte [render_desktop_valid], 1
 .buttons:
@@ -850,8 +912,6 @@ crect:
 draw_big:
     cmp byte [render_ready], 0
     je .legacy
-    cmp dword [r_fn], 0
-    jne .legacy
     jmp render_big
 .legacy:
     pushad
@@ -1432,15 +1492,19 @@ mouse_irq:
     cmp dword [m_x], 0
     jge .x1
     mov dword [m_x], 0
-.x1:cmp dword [m_x], 799
+.x1:mov eax,[VID_SW]
+    dec eax
+    cmp [m_x],eax
     jle .y0
-    mov dword [m_x], 799
+    mov [m_x],eax
 .y0:cmp dword [m_y], 0
     jge .y1
     mov dword [m_y], 0
-.y1:cmp dword [m_y], 599
+.y1:mov eax,[VID_SH]
+    dec eax
+    cmp [m_y],eax
     jle .d
-    mov dword [m_y], 599
+    mov [m_y],eax
 .d: mov byte [m_dirty], 1
 .sv:mov [mp_i], bl
 .done:
@@ -1705,7 +1769,7 @@ mitem_extra_width:
     test esi, esi
     jz .no_extra
     call strlen
-    shl ecx, 4
+    imul ecx,[VID_GLYPH_W]
     add ecx, 48
     sub ecx, 160
     jle .no_extra
@@ -1884,10 +1948,14 @@ mclip_on:
     mov [clp_y1], eax
     ret
 mclip_off:
+    push eax
     mov dword [clp_x0], 0
     mov dword [clp_y0], 0
-    mov dword [clp_x1], 800
-    mov dword [clp_y1], 600
+    mov eax,[VID_DRAW_W]
+    mov [clp_x1],eax
+    mov eax,[VID_DRAW_H]
+    mov [clp_y1],eax
+    pop eax
     ret
 
 main_show:
@@ -2481,7 +2549,7 @@ drag_start:
 .nm5:
     cmp byte [d_ctx], 6
     jne .nm6
-    mov dword [dr_minw], 480           ; Settings: чтобы всё влезало
+    mov dword [dr_minw], 576           ; Settings: чтобы всё влезало
     mov dword [dr_minh], 440
 .nm6:
     cmp byte [d_ctx], 7
@@ -2818,6 +2886,10 @@ redraw_scene:
     call power_dialog_backdrop
     call power_dialog_draw
 .no_power_overlay:
+    cmp byte [display_loaded],0
+    je .without_display_overlay
+    call VIDUI_OVERLAY
+.without_display_overlay:
     call modal_language_draw
     call ui_controls_paint
     ret
@@ -2832,6 +2904,10 @@ sv_ask:
     jmp redraw
 
 sv_cancel:
+    cmp byte [display_loaded],0
+    je .display_cancelled
+    call VIDUI_ABORT
+.display_cancelled:
     mov byte [sv_btn_down], 0
     mov byte [sv_file_menu], 0
     mov byte [sv_min], 0
@@ -3482,6 +3558,14 @@ hit:
 
 ; Мышь сдвинулась или кнопка поменялась
 mouse_event:
+    cmp byte [display_loaded],0
+    je .display_mouse_pass
+    call VIDUI_MOUSE
+    jc .display_mouse_done
+    jmp .display_mouse_pass
+.display_mouse_done:
+    ret
+.display_mouse_pass:
     cmp byte [com_active], 0
     je .not_com
     pushad
@@ -3769,8 +3853,14 @@ mouse_event:
 .nk5:cmp byte [it_drag], 4
     jne .nk3
     mov byte [cu_kind], 2
-.nk3:
-    mov al, [m_btn]
+ .nk3:
+    cmp byte [d2_paint],0
+    je .paint_capture_done
+    cmp byte [pa_drag],3
+    jb .paint_capture_done
+    mov byte [cu_kind],1
+.paint_capture_done:
+    mov al,[m_btn]
     shr al, 1
     and al, 1
     cmp al, [rb_old]
@@ -5203,12 +5293,33 @@ CU_MASK_PITCH equ 4 * CU_MASK_BYTES
 CU_B    equ 5                           ; сколько байт в ширину берёт курсор
 
 cursor_hide:
+    cmp byte [VID_ACTIVE],1
+    jne .legacy
+    call VID_POINTER_RESTORE
+    mov byte [cu_on],0
+    ret
+.legacy:
     cmp byte [cu_on], 0
     je .r
     call cursor_restore
     mov byte [cu_on], 0
 .r: ret
 cursor_show:
+    cmp byte [VID_ACTIVE],1
+    jne .legacy
+    call render_flush
+    cmp byte [bs_active],0
+    jne .already
+    cmp byte [tv_active],0
+    jne .already
+    cmp byte [cu_kind],7
+    jne .video_pointer
+    call pa_eraser_cur
+.video_pointer:
+    call VID_POINTER
+    mov byte [cu_on],1
+    ret
+.legacy:
     cmp byte [aw_ctx], 0
     jne .already
     call render_flush
@@ -5269,7 +5380,7 @@ cursor_show:
 cu_row:
     mov eax, [cu_y]
     add eax, esi
-    cmp eax, 600
+    cmp eax, [VID_DRAW_H]
     jae .no
     imul eax, 100
     add eax, VGA
@@ -6061,6 +6172,95 @@ fat12_geometry:
     mov ecx, [cur_size]
     ret
 %include "src/desktop/window_interaction.asm"
+display_load:
+    pushad
+    push dword [cur_drive]
+    push dword [cur_base]
+    push dword [cur_size]
+    mov esi,HB_DISK_BYTES/512
+    mov edi,VIDUI_BASE
+    mov ecx,VIDUI_BYTES/512
+.read:
+    pushad
+    mov eax,esi
+    mov ebx,edi
+    mov dl,[sys_dsk]
+    call ist_rd
+    popad
+    jc .from_file
+    inc esi
+    add edi,512
+    loop .read
+    cmp dword [VIDUI_BASE],'VDUI'
+    je .loaded
+.from_file:
+    movzx eax,byte [sys_dsk]
+    call fs_setdisk
+    jc .failed
+    mov dword [fs3_folder_id],0
+    mov esi,si_flopsys
+    call dir_find
+    jc .failed
+    call dir_last_id
+    mov [fs3_folder_id],eax
+    mov esi,display_file
+    call file_read
+    jc .failed
+    cmp eax,VIDUI_BYTES
+    jne .failed
+    cmp dword [DATA_BUF],'VDUI'
+    jne .failed
+    mov esi,DATA_BUF
+    mov edi,VIDUI_BASE
+    mov ecx,VIDUI_BYTES/4
+    rep movsd
+.loaded:
+    mov esi,VIDUI_BASE
+    mov edi,VIDUI_IMAGE
+    mov ecx,VIDUI_BYTES/4
+    rep movsd
+    mov edi,HB_BUILD_CRC
+    mov esi,VIDUI_IMAGE
+    mov ecx,VIDUI_BYTES
+    call fs3cp_crc_update
+    pushad
+    mov eax,ST_SECT
+    mov ebx,IST_DIR
+    mov dl,[sys_dsk]
+    call ist_rd
+    popad
+    mov ebx,IST_DIR
+    mov esi,display_host
+    call VIDUI_INIT
+    mov byte [display_loaded],1
+.failed:
+    mov dword [fs3_folder_id],0
+    pop dword [cur_size]
+    pop dword [cur_base]
+    pop dword [cur_drive]
+    popad
+    ret
+display_install:
+    cmp byte [display_loaded],0
+    je .done
+    call VIDUI_INSTALL
+.done: ret
+display_file db 'display.sys',0
+display_tick:
+    cmp byte [display_loaded],0
+    je .done
+    call VIDUI_TICK
+.done: ret
+display_loaded db 0
+display_host:
+    dd st_x,st_y,st_w,st_h,st_sub,st_sec
+    dd st_box,st_label_at,wbtn,redraw,u32str,st_save,cmd_reboot
+    dd st_menu,st_menudraw,ui_button_rect,st_exit
+    dd paint_exit,itge_exit,text_exit,cwin,wm_file,xbtn,wm_menu,fz_active
+    dd m_btn,btn_old,cu_kind,d2_st,d2_dlg,d2_err,d2_paint,d2_itge,d2_text
+    dd cursor_hide,cursor_show,sys_dsk,calc_w,calc_h,mouse_wheel_delta,sb_n
+s_view_tab db 'View',0
+s_view_tab_ru db 0xC2,0xE8,0xE4,0
 %include "src/boot/bootmenu.asm"
 %include "src/desktop/program_title.asm"
 %include "src/kernel/keyboard_layout.asm"

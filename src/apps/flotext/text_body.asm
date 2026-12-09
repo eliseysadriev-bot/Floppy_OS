@@ -63,8 +63,15 @@ text_blank:
     rep stosb
     mov byte [t2_dsk], 0xFF
     mov byte [tx_note_mode], 0
-    mov byte [txl_mode], 0
-    mov dword [t2_fs3parent], 0
+    mov byte [txl_mode],1
+    mov dword [txl_size],0
+    mov dword [txl_pos],0
+    mov dword [txl_anchor],-1
+    mov dword [txl_top],0
+    mov byte [txl_dirty],0
+    call txl_layout
+    call txl_index
+    mov dword [t2_fs3parent],0
     mov byte [t2_nm], 0
     mov byte [t2_row], 0
     mov byte [t2_col], 0
@@ -144,8 +151,8 @@ text_draw:
     call make_title
     mov esi, s_ftx                      ; по центру - название программы
     call strlen
-    shl ecx, 4
-    mov eax, 800
+    imul ecx,[VID_GLYPH_W]
+    mov eax, [VID_DRAW_W]
     sub eax, ecx
     shr eax, 1
     mov [t_x], eax
@@ -976,6 +983,17 @@ tx_ensure:
 
 ; Текст из клеток -> DATA_BUF, ecx = размер
 text_pack:
+    cmp byte [txl_mode],0
+    je .legacy_pack
+    pushad
+    mov esi,TXL_DATA
+    mov edi,DATA_BUF
+    mov ecx,[txl_size]
+    rep movsb
+    popad
+    mov ecx,[txl_size]
+    ret
+.legacy_pack:
     pushad
     mov edi, DATA_BUF
     mov byte [pk_last], 0xFF
@@ -1042,6 +1060,27 @@ text_pack:
 
 ; DATA_BUF, [f_size] байт -> клетки текста
 text_unpack:
+    cmp byte [VID_ACTIVE],1
+    jne .legacy_unpack
+    pushad
+    mov ecx,[f_size]
+    cmp ecx,TXL_MAX
+    ja .buffer_done
+    mov [txl_size],ecx
+    mov esi,DATA_BUF
+    mov edi,TXL_DATA
+    rep movsb
+    mov byte [txl_mode],1
+    mov dword [txl_pos],0
+    mov dword [txl_anchor],-1
+    mov dword [txl_top],0
+    mov byte [txl_dirty],0
+    call txl_layout
+    call txl_index
+.buffer_done:
+    popad
+    ret
+.legacy_unpack:
     pushad
     mov dword [t2_anc], -1
     mov byte [t2_top], 0

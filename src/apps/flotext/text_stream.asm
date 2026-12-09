@@ -59,7 +59,8 @@ txl_load:
 ; EAX is visual line start; EDX is content end; EAX returns next start.
 ; CRLF is one line ending. Wrapping affects display only.
 txl_line:
-    lea edx, [eax + TXL_COLS]
+    mov edx,eax
+    add edx,[txl_columns]
 .scan:
     cmp eax, [txl_size]
     jae .end
@@ -107,7 +108,7 @@ txl_index:
     cmp eax, edx
     jne .row                        ; a final newline leaves an empty row
     mov [txl_rows], ecx
-    sub ecx, 16
+    sub ecx,[txl_visible]
     jnc .clamp
     xor ecx, ecx
 .clamp:
@@ -188,6 +189,7 @@ txl_selection:
 
 txl_render:
     pushad
+    call txl_layout
     call txl_locate
     call txl_selection
     push edx
@@ -200,7 +202,8 @@ txl_render:
 .row:
     cmp ebx, [txl_rows]
     jae .bar
-    cmp dword [t_y], 598
+    mov eax,[txl_bottom]
+    cmp [t_y],eax
     jae .bar
     mov eax, ebp
     call txl_line
@@ -219,8 +222,10 @@ txl_render:
     mov [r_x], eax
     mov eax, [t_y]
     mov [r_y], eax
-    mov dword [r_w], 16
-    mov dword [r_h], 32
+    push dword [VID_GLYPH_W]
+    pop dword [r_w]
+    push dword [VID_GLYPH_H]
+    pop dword [r_h]
     call fill_rect
     mov dword [r_c], C_WHITE
 .glyph:
@@ -236,23 +241,26 @@ txl_render:
     mov esi, t2_tmp
     call draw_big
     inc ebp
-    add dword [t_x], 16
+    mov eax,[VID_GLYPH_W]
+    add [t_x],eax
     jmp .char
 .next:
     add esp, 4
     pop ebp
     inc ebx
-    add dword [t_y], 32
+    mov eax,[VID_GLYPH_H]
+    add [t_y],eax
     jmp .row
 .bar:
     add esp, 8
-    cmp dword [txl_rows], 16
+    mov eax,[txl_rows]
+    cmp eax,[txl_visible]
     jbe .caret
-    mov eax, 780
+    mov eax,[txl_edge_x]
     mov ebx, 86
-    mov ecx, 512
+    mov ecx,[txl_height]
     xor edx, edx
-    mov esi, 16
+    mov esi,[txl_visible]
     mov edi, [txl_rows]
     mov ebp, [txl_top]
     mov dword [sb_w], 20
@@ -265,17 +273,18 @@ txl_render:
     cmp eax, edx
     jne .done
     sub eax, [txl_start]
-    shl eax, 4
+    imul eax,[VID_GLYPH_W]
     mov [r_x], eax
     mov eax, [txl_row]
     sub eax, [txl_top]
-    cmp eax, 16
+    cmp eax,[txl_visible]
     jae .done
-    shl eax, 5
+    imul eax,[VID_GLYPH_H]
     add eax, 86
     mov [r_y], eax
     mov dword [r_w], 2
-    mov dword [r_h], 32
+    push dword [VID_GLYPH_H]
+    pop dword [r_h]
     mov dword [r_c], C_BLACK
     call fill_rect
 .done:
@@ -289,10 +298,12 @@ txl_mouse:
     jns .row
     xor eax, eax
 .row:
-    shr eax, 5
-    cmp eax, 15
-    jbe .visible
-    mov eax, 15
+    xor edx,edx
+    div dword [VID_GLYPH_H]
+    mov edx,[txl_visible]
+    dec edx
+    cmp eax,edx
+    cmova eax,edx
 .visible:
     add eax, [txl_top]
     cmp eax, [txl_rows]
@@ -303,9 +314,14 @@ txl_mouse:
     call txl_at_row
     mov ebx, eax
     call txl_line
-    mov eax, [m_x]
-    shr eax, 4
-    add eax, ebx
+    push edx
+    mov eax,[m_x]
+    xor edx,edx
+    test eax,eax
+    cmovs eax,edx
+    div dword [VID_GLYPH_W]
+    pop edx
+    add eax,ebx
     cmp eax, edx
     jbe .done
     mov eax, edx
@@ -332,7 +348,7 @@ txl_invert:
     mov ebp, eax
     mov ebx, 86
 .row:
-    cmp ebx, 598
+    cmp ebx,[txl_bottom]
     jae .finish
     cmp ebp, edi
     jae .finish
@@ -347,27 +363,28 @@ txl_invert:
     cmp eax, edx
     jae .next
     sub eax, ebp
-    shl eax, 4
-    cmp eax, 780
+    imul eax,[VID_GLYPH_W]
+    cmp eax,[txl_edge_x]
     jae .next
     mov [r_x], eax
     sub edx, ebp
-    shl edx, 4
-    cmp edx, 780
+    imul edx,[VID_GLYPH_W]
+    cmp edx,[txl_edge_x]
     jbe .right
-    mov edx, 780
+    mov edx,[txl_edge_x]
 .right:
     sub edx, eax
     mov [r_w], edx
     mov [r_y], ebx
-    mov dword [r_h], 32
+    push dword [VID_GLYPH_H]
+    pop dword [r_h]
     mov dword [r_c], C_WHITE
     call fill_rect
 .next:
     cmp ecx, ebp
     jbe .finish
     mov ebp, ecx
-    add ebx, 32
+    add ebx,[VID_GLYPH_H]
     jmp .row
 .finish:
     pop dword [r_fn]
@@ -393,20 +410,21 @@ txl_caret:
     call txl_locate
     mov eax, [txl_row]
     sub eax, [txl_top]
-    cmp eax, 16
+    cmp eax,[txl_visible]
     jae .done
-    shl eax, 5
+    imul eax,[VID_GLYPH_H]
     add eax, 86
     mov [r_y], eax
     mov [t_y], eax
     mov eax, [txl_pos]
     sub eax, [txl_start]
-    shl eax, 4
-    cmp eax, 780
+    imul eax,[VID_GLYPH_W]
+    cmp eax,[txl_edge_x]
     jae .done
     mov [r_x], eax
     mov [t_x], eax
-    mov dword [r_h], 32
+    push dword [VID_GLYPH_H]
+    pop dword [r_h]
     test ebp, ebp
     jz .restore
     mov dword [r_w], 2
@@ -414,11 +432,11 @@ txl_caret:
     call fill_rect
     jmp .done
 .restore:
-    mov ecx, 780
+    mov ecx,[txl_edge_x]
     sub ecx, eax
-    cmp ecx, 16
+    cmp ecx,[VID_GLYPH_W]
     jbe .width
-    mov ecx, 16
+    mov ecx,[VID_GLYPH_W]
 .width:
     mov [r_w], ecx
     mov dword [r_c], C_WHITE
@@ -469,7 +487,7 @@ txl_reveal:
     mov eax, [txl_row]
     cmp eax, [txl_top]
     jb .top
-    sub eax, [native_doc_rows]
+    sub eax,[txl_visible]
     inc eax
     jc .done
     cmp eax, [txl_top]
@@ -509,8 +527,13 @@ txl_replace:
     sub ebx, edx
     lea edi, [eax + ecx]
     lea ebp, [edi + ebx]
-    cmp ebp, TXL_MAX
+    cmp ebp,TXL_MAX
     ja .bad
+    cmp byte [tx_note_mode],0
+    je .not_note
+    cmp ebp,TX_N
+    ja .bad
+.not_note:
     test ebx, ebx
     jz .insert
     push esi
@@ -704,3 +727,34 @@ txl_key:
     jmp txl_reveal
 .done:
     ret
+
+; Native viewport dimensions, shared by fullscreen and ordinary windows.
+txl_layout:
+    pushad
+    mov eax,[native_client_w]
+    sub eax,20
+    mov [txl_edge_x],eax
+    xor edx,edx
+    div dword [VID_GLYPH_W]
+    mov ebx,eax
+    mov eax,[native_doc_h]
+    sub eax,8
+    xor edx,edx
+    div dword [VID_GLYPH_H]
+    mov [txl_visible],eax
+    imul eax,[VID_GLYPH_H]
+    mov [txl_height],eax
+    add eax,86
+    mov [txl_bottom],eax
+    cmp ebx,[txl_columns]
+    je .done
+    mov [txl_columns],ebx
+    call txl_index
+.done:
+    popad
+    ret
+txl_columns dd 48
+txl_visible dd 16
+txl_edge_x dd 780
+txl_bottom dd 598
+txl_height dd 512

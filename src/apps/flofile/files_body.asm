@@ -117,7 +117,7 @@ fl_draw_disk_heading:
     mov esi, s_disk_label
     call draw_big
     call strlen
-    shl ecx, 4
+    imul ecx,[VID_GLYPH_W]
     add [t_x], ecx
     pop esi
     add esi, 5
@@ -207,8 +207,8 @@ files_draw:
     RECT 0, 38, 800, 2, C_BLACK
     mov esi, s_files
     call strlen
-    shl ecx, 4
-    mov eax, 800
+    imul ecx,[VID_GLYPH_W]
+    mov eax, [VID_DRAW_W]
     sub eax, ecx
     shr eax, 1
     mov [t_x], eax
@@ -309,7 +309,7 @@ files_draw:
     jne .nsel
     push esi                            ; выделенная строка: чёрная плашка, белые буквы
     call strlen
-    shl ecx, 4
+    imul ecx,[VID_GLYPH_W]
     add ecx, 12
     mov [pc_w], ecx
     mov eax, [t_y]
@@ -479,7 +479,8 @@ pc_card:
 .percent_ready:
     mov esi, pc_buf
     call strlen
-    shl ecx, 3
+    imul ecx,[VID_GLYPH_W]
+    shr ecx,1
     mov eax, [pc_cx]
     mov edx, [pc_card_w]
     shr edx, 1
@@ -1551,7 +1552,7 @@ ctx_wid:
     lea eax, [eax*2+ebp]
     mov esi, [ctx_ol+eax*4]
     call strlen
-    shl ecx, 4
+    imul ecx,[VID_GLYPH_W]
     add ecx, 16
     cmp ecx, [ctx_w]
     jbe .next_label
@@ -2974,7 +2975,7 @@ ctx_create_width:
 .next:
     mov esi, [edi]
     call strlen
-    shl ecx, 4
+    imul ecx,[VID_GLYPH_W]
     add ecx, 16
     cmp ecx, [ctx_w]
     jbe .skip

@@ -6,10 +6,12 @@ HB_LOW        equ 0x10000
 HB_PALETTE    equ 0x61400                ; above KBSS, inside the saved region
 HB_LOW_END    equ 0x62000
 HB_HIGH       equ 0x100000
-HB_HIGH_END   equ 0x1A00000              ; includes FloText's long-document buffers
-HB_STAGE      equ HB_HIGH_END
-HB_BYTES      equ HB_LOW_END - HB_LOW + HB_HIGH_END - HB_HIGH
-HB_RAM_KB     equ (HB_STAGE + HB_BYTES - HB_HIGH) / 1024
+HB_HIGH_END   equ 0x1D00000              ; includes FloText's long-document buffers
+HB_PAINT      equ VID_WALLPAPER
+HB_PAINT_END  equ VID_PAINT_END
+HB_STAGE      equ VID_CANVAS
+HB_BYTES      equ HB_LOW_END - HB_LOW + HB_HIGH_END - HB_HIGH + HB_PAINT_END - HB_PAINT
+HB_RAM_KB     equ (HB_STAGE + HB_BYTES) / 1024
 HB_BUILD_CRC  equ 0x62000                ; scratch outside both saved regions
 HB_DISKS      equ HB_BUILD_CRC + 4
 HB_ENABLED    equ HB_BUILD_CRC + 8
@@ -26,7 +28,7 @@ HB_VGA_BYTES  equ 256 * 3
 hibernate_init:
     mov dword [HB_DISKS], 0
     mov byte [HB_ENABLED], 0
-    cmp word [BOOT_EXT_KB], HB_RAM_KB
+    cmp dword [BOOT_RAM_KB], HB_RAM_KB
     jb .done
     mov dword [HB_BUILD_CRC], -1
     mov edi, HB_BUILD_CRC
@@ -45,6 +47,7 @@ hibernate_init:
     ret
 
 hb_modules:
+    dd 0x941000,29*512-4096
     dd 0x30000, 8 * 512
     dd 0x34000, 16 * 512
     dd 0x38000, 32 * 512
@@ -59,14 +62,14 @@ hb_modules_end:
 ; EAX = ATA sector count, EBX = physical disk. Only provisioned images
 ; have their filesystem/installer view capped at 64 MiB.
 hibernate_disk_geometry:
-    cmp eax, HB_DISK_BYTES / 512
+    cmp eax, (HB_DISK_BYTES+VIDUI_BYTES) / 512
     jne .done
     push ebx
     mov eax, HB_LAYOUT_LBA
     mov ebx, HB_HEADER
     call lba_read
     pop ebx
-    mov eax, HB_DISK_BYTES / 512
+    mov eax, (HB_DISK_BYTES+VIDUI_BYTES) / 512
     jc .done
     cmp dword [HB_HEADER], HB_LAYOUT_MAGIC
     jne .done
@@ -76,7 +79,7 @@ hibernate_disk_geometry:
     ret
 
 hibernate_boot:
-    cmp word [BOOT_EXT_KB], HB_RAM_KB
+    cmp dword [BOOT_RAM_KB], HB_RAM_KB
     jb .cold
     movzx eax, byte [sys_dsk]
     bt dword [HB_DISKS], eax
@@ -125,6 +128,9 @@ hibernate_boot:
     mov edi, HB_HIGH
     mov ecx, (HB_HIGH_END - HB_HIGH) / 4
     rep movsd
+    mov edi,HB_PAINT
+    mov ecx,(HB_PAINT_END-HB_PAINT)/4
+    rep movsd
     jmp hibernate_resume
 
 .discard:
@@ -135,7 +141,8 @@ hibernate_boot:
 hibernate_save:
     ; Disposable view caches share the staging region, not document storage.
     ; Invalidate before snapshotting so an I/O failure also rebuilds safely.
-    mov dword [aw_valid], 0
+    mov dword [aw_valid],0
+    mov byte [COM_STATE+0x235],0
     ; Capture a regular desktop, with the power dialog and input released.
     mov byte [pw_open], 0
     mov byte [pw_down], 0
@@ -155,6 +162,9 @@ hibernate_save:
     rep movsd
     mov esi, HB_HIGH
     mov ecx, (HB_HIGH_END - HB_HIGH) / 4
+    rep movsd
+    mov esi,HB_PAINT
+    mov ecx,(HB_PAINT_END-HB_PAINT)/4
     rep movsd
     popfd
     call wait_start

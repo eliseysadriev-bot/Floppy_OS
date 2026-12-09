@@ -226,6 +226,10 @@ dlg_newdir:
     jmp dlg_draw
 
 dlg_cancel:
+    cmp byte [display_loaded],0
+    je .display_cancelled
+    call VIDUI_ABORT
+.display_cancelled:
     mov byte [dlg_file_menu], 0
     mov byte [sv_after], 0
     cmp byte [dl_ctx], 0                ; сначала закрываем меню, потом переименование, потом сам диалог
@@ -296,7 +300,7 @@ dlg_draw:
     je .t
     mov esi, s_dl_ren
 .t: call strlen
-    shl ecx, 4
+    imul ecx,[VID_GLYPH_W]
     mov eax, [dlg_w]
     sub eax, ecx
     shr eax, 1
@@ -410,7 +414,7 @@ dlg_draw:
 .row_highlight:
     push esi                            ; выбранный файл: чёрная плашка, белые буквы
     call strlen
-    shl ecx, 4
+    imul ecx,[VID_GLYPH_W]
     add ecx, 12
     mov eax, [cw_x]
     add eax, 6
@@ -434,7 +438,7 @@ dlg_draw:
     cmp esi, dl_names + 512
     jae .next
     call strlen
-    shl ecx, 4
+    imul ecx,[VID_GLYPH_W]
     add ecx, [t_x]
     mov [t_x], ecx
     mov esi, s_slash
@@ -1879,7 +1883,7 @@ dl_context_width:
     mov dword [dl_ctx_w], 112
     mov esi, s_dl_ren
     call strlen
-    shl ecx, 4
+    imul ecx,[VID_GLYPH_W]
     add ecx, 16
     cmp ecx, [dl_ctx_w]
     jbe .delete
@@ -1887,7 +1891,7 @@ dl_context_width:
 .delete:
     mov esi, s_dl_del
     call strlen
-    shl ecx, 4
+    imul ecx,[VID_GLYPH_W]
     add ecx, 16
     cmp ecx, [dl_ctx_w]
     jbe .done

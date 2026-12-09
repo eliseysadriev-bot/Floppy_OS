@@ -235,7 +235,13 @@ mouse_scroll:
     jb .done
     cmp byte [d2_itge], 0
     jne .itge
-    cmp byte [d2_text], 0
+    cmp byte [d2_paint],0
+    je .not_paint_wheel
+    mov eax,ebp
+    call paint_wheel
+    jmp .done
+.not_paint_wheel:
+    cmp byte [d2_text],0
     jne .text
     cmp byte [d2_files], 0
     jne .files
@@ -274,7 +280,7 @@ mouse_scroll:
     movzx eax, byte [fl_scr]
     add eax, ebp
     movzx edx, byte [fl_cnt]
-    sub edx, 14
+    sub edx,[native_file_rows]
     xor edi, edi
     jmp .clamp
 .text:
@@ -284,6 +290,14 @@ mouse_scroll:
     sub edx, 16
     cmp byte [txl_mode], 0
     je .grid
+    mov eax,[native_doc_h]
+    sub eax,8
+    xor edx,edx
+    div dword [VID_GLYPH_H]
+    mov ecx,eax
+    call tx_total
+    mov edx,eax
+    sub edx,ecx
     mov edi, txl_top
     mov eax, [edi]
     add eax, ebp

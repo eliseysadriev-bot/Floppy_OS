@@ -1,12 +1,12 @@
 ; FloPaint - рисовалка на весь экран: холст, кисть, ластик, заливка, линия, прямоугольник, круг, пипетка, текст, отмена, файлы .pcf
 ; Подключается из kernel32.asm (%include)
 
-; Холст лежит в памяти выше 1 МБ: по байту на точку (номер цвета 0..15). Рядом 10 снимков для отмены.
-PA_CANVAS   equ 0x200000
-PA_W        equ 680                     ; холст всегда один: почти на весь экран
-PA_H        equ 500
-PA_SLOT     equ 340000                  ; место под один снимок для отмены (680 x 500)
-PA_UNDO     equ 0x500000                ; 10 снимков подряд
+; RGB/index-tagged canvas and ten undo snapshots; presentation does not alter saved colors.
+PA_CANVAS   equ VID_PAINT
+PA_W        equ 904                     ; холст всегда один: почти на весь экран
+PA_H        equ 668
+PA_SLOT     equ PA_W*PA_H*4                  ; место под один снимок для отмены (680 x 500)
+PA_UNDO     equ PA_CANVAS+PA_SLOT                ; 10 снимков подряд
 PA_STK      equ 0x300000                ; стек заливки
 PA_STKEND   equ 0x3F0000
 PA_N        equ 10                      ; сколько отмен
@@ -51,7 +51,7 @@ paint_open:
     mov byte [pa_dsk], 0xFF
     mov byte [pa_tool], 0
     mov byte [pa_size], 3
-    mov byte [pa_col], 0
+    mov dword [pa_col], VID_INDEX_FLAG
     call paint_new
     call wait_end
     jmp redraw
@@ -77,13 +77,26 @@ paint_close:
 ; Новая белая картинка
 paint_new:
     pushad
-    mov dword [pa_w], PA_W
-    mov dword [pa_h], PA_H
-    mov ecx, PA_W * PA_H
+    mov dword [pa_pan_x],0
+    mov dword [pa_pan_y],0
+    mov eax,[VID_DRAW_W]
+    sub eax,120
+    mov edx,PA_W
+    cmp eax,edx
+    cmova eax,edx
+    mov [pa_w],eax
+    mov ecx,eax
+    mov eax,[VID_DRAW_H]
+    sub eax,100
+    mov edx,PA_H
+    cmp eax,edx
+    cmova eax,edx
+    mov [pa_h],eax
+    imul ecx,eax
     mov edi, PA_CANVAS
-    mov al, 15
+    mov eax,VID_INDEX_FLAG|15
     cld
-    rep stosb
+    rep stosd
     mov byte [pa_un_n], 0
     mov byte [pa_re_n], 0
     mov byte [pa_un_top], 0
@@ -102,7 +115,13 @@ pa_box:
     mov [r_y], ebx
     mov [r_w], ecx
     mov [r_h], edx
-    mov [r_c], esi
+    push esi
+    test esi,VID_INDEX_FLAG
+    jz .literal
+    and esi,255
+.literal:
+    mov [r_c],esi
+    pop esi
     jmp fill_rect
 
 ; Заголовок окна: FloPaint или X:имя.pcf
@@ -133,6 +152,7 @@ pa_title:
 
 paint_draw:
     pushad
+    call pa_viewport
     pushad
     mov dword [r_x], 4
     mov dword [r_y], 42
@@ -149,8 +169,8 @@ paint_draw:
     call pa_title
     mov esi, s_paint                    ; по центру - название программы
     call strlen
-    shl ecx, 4
-    mov eax, 800
+    imul ecx,[VID_GLYPH_W]
+    mov eax, [VID_DRAW_W]
     sub eax, ecx
     shr eax, 1
     mov [t_x], eax
@@ -261,7 +281,6 @@ pa_tools:
     xor eax, eax
     mov [cw_x], eax
     mov [cw_y], eax
-    RECT 96, 80, 2, 520, C_BLACK
     xor ebp, ebp
 .t: xor edi, edi
     mov eax, ebp
@@ -399,126 +418,194 @@ pa_icon:
 ; Colors are indexed directly by the VGA color saved in PCF files.
 pa_palette:
     pushad
-    xor ebp, ebp
-.swatch:
-    mov eax, ebp
-    xor edx, edx
-    mov ecx, PA_PALETTE_COLS
-    div ecx
-    mov ebx, eax
-    imul edx, PA_SWATCH_PITCH
-    add edx, PA_PALETTE_X
-    mov [pa_t3], edx
-    imul ebx, PA_SWATCH_PITCH
-    add ebx, PA_PALETTE_Y
-    mov [pa_t4], ebx
-    mov eax, [pa_t3]
-    mov ecx, PA_SWATCH_SIZE
-    mov edx, ecx
-    xor esi, esi
+    mov eax,4
+    mov ebx,358
+    mov ecx,92
+    mov edx,194
+    mov esi,C_WHITE
     call pa_box
-    mov eax, [pa_t3]
-    mov ebx, [pa_t4]
-    add eax, 2
-    add ebx, 2
-    mov ecx, PA_SWATCH_SIZE - 4
-    mov edx, ecx
-    mov esi, C_WHITE
+    mov eax,6
+    mov ebx,364
+    mov ecx,56
+    mov edx,184
+    mov esi,C_BLACK
     call pa_box
-    mov eax, [pa_t3]
-    mov ebx, [pa_t4]
-    mov edx, ebp
-    cmp dl, [pa_col]
-    jne .unselected
-    add eax, 5
-    add ebx, 5
-    mov ecx, PA_SWATCH_SIZE - 10
-    jmp .fill
-.unselected:
-    add eax, 2
-    add ebx, 2
-    mov ecx, PA_SWATCH_SIZE - 4
-.fill:
-    mov edx, ecx
-    mov esi, ebp
+    xor ebp,ebp
+.row:
+    mov eax,ebp
+    call pa_rainbow_color
+    mov esi,eax
+    mov eax,8
+    lea ebx,[ebp+366]
+    mov ecx,52
+    mov edx,1
     call pa_box
     inc ebp
-    cmp ebp, EDITOR_COLOR_COUNT
-    jb .swatch
+    cmp ebp,180
+    jb .row
+    mov eax,78
+    mov ebx,366
+    mov ecx,4
+    mov edx,180
+    mov esi,C_BLACK
+    call pa_box
+    mov eax,68
+    mov ebx,[pa_pick_pos]
+    add ebx,362
+    mov ecx,24
+    mov edx,10
+    call pa_box
+    add eax,2
+    add ebx,2
+    sub ecx,4
+    sub edx,4
+    mov esi,C_WHITE
+    call pa_box
     popad
     ret
 
-; Рамка холста и все его точки
+; Black/white/gray followed by a full hue cycle. Return a renderer color.
+pa_rainbow_color:
+    push ebx
+    push ecx
+    push edx
+    cmp eax,16
+    jae .hue
+    imul eax,0x111111
+    jmp .resolve
+.hue:
+    sub eax,16
+    imul eax,1535
+    xor edx,edx
+    mov ecx,163
+    div ecx
+    mov edx,eax
+    and edx,255
+    shr eax,8
+    cmp eax,0
+    je .red
+    cmp eax,1
+    je .yellow
+    cmp eax,2
+    je .green
+    cmp eax,3
+    je .cyan
+    cmp eax,4
+    je .blue
+    mov eax,255
+    sub eax,edx
+    or eax,0xFF0000
+    jmp .resolve
+.red:
+    shl edx,8
+    lea eax,[edx+0xFF0000]
+    jmp .resolve
+.yellow:
+    mov eax,255
+    sub eax,edx
+    shl eax,16
+    or eax,0xFF00
+    jmp .resolve
+.green:
+    lea eax,[edx+0xFF00]
+    jmp .resolve
+.cyan:
+    mov eax,255
+    sub eax,edx
+    shl eax,8
+    or eax,255
+    jmp .resolve
+.blue:
+    shl edx,16
+    lea eax,[edx+255]
+.resolve:
+    push dword [VID_COLORS]
+    cmp byte [pa_link],0
+    je .mode
+    mov dword [VID_COLORS],2
+.mode:
+    cmp dword [VID_COLORS],4
+    je .literal
+    call VID_COLOR
+    or edx,VID_INDEX_FLAG
+    mov eax,edx
+    jmp .resolved
+.literal:
+    or eax,VID_RGB_FLAG
+.resolved:
+    pop dword [VID_COLORS]
+    pop edx
+    pop ecx
+    pop ebx
+    ret
+
+pa_colset:
+    pushad
+    mov eax,[m_y]
+    sub eax,366
+    xor edx,edx
+    cmp eax,edx
+    cmovl eax,edx
+    mov edx,179
+    cmp eax,edx
+    cmovg eax,edx
+    mov [pa_pick_pos],eax
+    call pa_rainbow_color
+    mov [pa_col],eax
+    call pa_palette
+    popad
+    ret
+
 pa_frame:
     pushad
     RECT 98, 80, 702, 520, C_WHITE
     mov eax, PA_CX - 4
     mov ebx, PA_CY - 4
-    mov ecx, [pa_w]
-    add ecx, 8
-    mov edx, [pa_h]
-    add edx, 8
+    mov ecx,[pa_view_w]
+    add ecx,8
+    mov edx,[pa_view_h]
+    add edx,8
     xor esi, esi
     call pa_box
     call pa_canvas_all
+    call pa_view_bars
     popad
     ret
 
 ; Нарисовать все точки холста: одинаковые подряд собираются в один прямоугольник
 pa_canvas_all:
     pushad
-    xor ebp, ebp
-.y: mov eax, ebp
-    imul eax, [pa_w]
-    lea esi, [PA_CANVAS + eax]
-    xor ebx, ebx
-.x: mov [pa_rx0], ebx
-    movzx ecx, byte [esi + ebx]
-    mov [pa_rc], ecx
-    mov edx, ebx
-.r: inc edx
-    cmp edx, [pa_w]
-    jae .e
-    cmp cl, [esi + edx]
-    je .r
-.e: mov ebx, edx
-    mov eax, [pa_rx0]
-    add eax, PA_CX
-    mov ecx, edx
-    sub ecx, [pa_rx0]
-    push ebx
-    push esi
-    mov ebx, ebp
-    add ebx, PA_CY
-    mov edx, 1
-    mov esi, [pa_rc]
-    call pa_box
-    pop esi
-    pop ebx
-    cmp ebx, [pa_w]
-    jb .x
-    inc ebp
-    cmp ebp, [pa_h]
-    jb .y
+    mov eax,[pa_pan_y]
+    imul eax,[pa_w]
+    add eax,[pa_pan_x]
+    lea eax,[PA_CANVAS+eax*4]
+    mov ebx,[pa_w]
+    shl ebx,2
+    mov ecx,[pa_view_w]
+    mov edx,[pa_view_h]
+    mov esi,PA_CX
+    mov edi,PA_CY
+    call frame_copy
     popad
     ret
 
-; Прямоугольник на экране с обрезкой по холсту: r_x, r_y, r_w, r_h, r_c, r_fn уже стоят
 pa_clipfill:
     pushad
     mov dword [clp_x0], PA_CX
     mov dword [clp_y0], PA_CY
-    mov eax, [pa_w]
-    add eax, PA_CX
+    mov eax,[pa_view_w]
+    add eax,PA_CX
     mov [clp_x1], eax
-    mov eax, [pa_h]
-    add eax, PA_CY
+    mov eax,[pa_view_h]
+    add eax,PA_CY
     mov [clp_y1], eax
     call fill_rect
     mov dword [clp_x0], 0
     mov dword [clp_y0], 0
-    mov dword [clp_x1], 800
-    mov dword [clp_y1], 600
+    mov eax,[VID_DRAW_W]
+    mov [clp_x1],eax
+    mov eax,[VID_DRAW_H]
+    mov [clp_y1],eax
     popad
     ret
 
@@ -536,14 +623,16 @@ pa_px:
     mov ecx, ebx
     imul ecx, [pa_w]
     add ecx, eax
-    mov dl, [pa_cc]
-    mov [PA_CANVAS + ecx], dl
-    add eax, PA_CX
-    add ebx, PA_CY
+    mov edx, [pa_cc]
+    mov [PA_CANVAS+ecx*4],edx
+    sub eax,[pa_pan_x]
+    add eax,PA_CX
+    sub ebx,[pa_pan_y]
+    add ebx,PA_CY
     mov ecx, 1
     mov edx, 1
-    movzx esi, byte [pa_cc]
-    call pa_box
+    mov esi, [pa_cc]
+    call pa_document_box
     popad
 .r: ret
 
@@ -577,25 +666,28 @@ pa_rectc:
     mov ebp, ebx
     imul ebp, [pa_w]
     add ebp, eax
-    add ebp, PA_CANVAS
+    lea ebp,[PA_CANVAS+ebp*4]
     mov edx, edi
-    mov al, [pa_cc]
+    mov eax, [pa_cc]
     cld
 .row:
     mov edi, ebp
     mov ecx, [pa_t3]
-    rep stosb
-    add ebp, [pa_w]
+    rep stosd
+    mov ecx,[pa_w]
+    lea ebp,[ebp+ecx*4]
     dec edx
     jnz .row
     mov eax, [pa_t1]
-    add eax, PA_CX
+    sub eax,[pa_pan_x]
+    add eax,PA_CX
     mov ebx, [pa_t2]
-    add ebx, PA_CY
+    sub ebx,[pa_pan_y]
+    add ebx,PA_CY
     mov ecx, [pa_t3]
     mov edx, [pa_t4]
-    movzx esi, byte [pa_cc]
-    call pa_box
+    mov esi, [pa_cc]
+    call pa_document_box
 .r: popad
     ret
 
@@ -745,15 +837,17 @@ pa_xorpt:
     jl .r
     cmp ebx, [pa_h]
     jge .r
-    add eax, PA_CX
-    add ebx, PA_CY
+    sub eax,[pa_pan_x]
+    add eax,PA_CX
+    sub ebx,[pa_pan_y]
+    add ebx,PA_CY
     mov [r_x], eax
     mov [r_y], ebx
     mov dword [r_w], 1
     mov dword [r_h], 1
     mov dword [r_c], 15
     mov dword [r_fn], 0x18
-    call fill_rect
+    call pa_clipfill
     mov dword [r_fn], 0
 .r: popad
     ret
@@ -1034,8 +1128,10 @@ pa_xorfast:
     jl .r
     cmp ebx, [pa_h]
     jge .r
-    add eax, PA_CX
-    add ebx, PA_CY
+    sub eax,[pa_pan_x]
+    add eax,PA_CX
+    sub ebx,[pa_pan_y]
+    add ebx,PA_CY
     mov ecx, eax
     imul ebx, 100
     shr eax, 3
@@ -1122,8 +1218,10 @@ pa_ellipse:
 ; Полоски (eax, ebx - угол, ecx, edx - размер, точки холста): переворот цветов на экране, второй раз стирает
 pa_xorbox:
     pushad
-    add eax, PA_CX
-    add ebx, PA_CY
+    sub eax,[pa_pan_x]
+    add eax,PA_CX
+    sub ebx,[pa_pan_y]
+    add ebx,PA_CY
     mov [r_x], eax
     mov [r_y], ebx
     mov [r_w], ecx
@@ -1295,8 +1393,6 @@ pa_push:
     mov esi, PA_CANVAS
     mov ecx, [pa_w]
     imul ecx, [pa_h]
-    add ecx, 3
-    shr ecx, 2
     cld
     rep movsd
     movzx eax, byte [pa_un_top]
@@ -1338,8 +1434,7 @@ pa_swap:
     mov edi, PA_CANVAS
     mov ecx, [pa_w]
     imul ecx, [pa_h]
-    add ecx, 3
-    shr ecx, 2
+
 .l: mov eax, [esi]
     xchg eax, [edi]
     mov [esi], eax
@@ -1446,12 +1541,12 @@ pa_flood:
     mov edx, ebx
     imul edx, [pa_w]
     add edx, eax
-    movzx ecx, byte [PA_CANVAS + edx]
+    mov ecx,[PA_CANVAS+edx*4]
     mov [papf_t], ecx
-    movzx ecx, byte [pa_col]
+    mov ecx, [pa_col]
     cmp ecx, [papf_t]
     je .r
-    mov [pa_cc], cl
+    mov [pa_cc], ecx
     mov esi, PA_STK
     shl ebx, 16
     or ebx, eax
@@ -1467,17 +1562,17 @@ pa_flood:
     mov [papf_y], eax
     mov ebp, eax
     imul ebp, [pa_w]
-    add ebp, PA_CANVAS
+    lea ebp,[PA_CANVAS+ebp*4]
     mov [papf_row], ebp
-    mov al, [ebp + ebx]
-    cmp al, [papf_t]
+    mov eax,[ebp+ebx*4]
+    cmp eax,[papf_t]
     jne .pop
     mov edi, ebx
 .lf:test edi, edi
     jz .rt
     mov eax, [papf_row]
-    mov dl, [eax + edi - 1]
-    cmp dl, [papf_t]
+    mov edx,[eax+edi*4-4]
+    cmp edx,[papf_t]
     jne .rt
     dec edi
     jmp .lf
@@ -1487,8 +1582,8 @@ pa_flood:
 .rl:cmp ecx, edx
     jge .fil
     mov eax, [papf_row]
-    mov al, [eax + ecx + 1]
-    cmp al, [papf_t]
+    mov eax,[eax+ecx*4+4]
+    cmp eax,[papf_t]
     jne .fil
     inc ecx
     jmp .rl
@@ -1500,21 +1595,22 @@ pa_flood:
     inc edx
     mov [papf_len], edx
     mov eax, [papf_row]
-    add eax, edi
-    mov edi, eax
-    mov al, [pa_cc]
+    lea edi,[eax+edi*4]
+    mov eax, [pa_cc]
     mov ecx, edx
     cld
-    rep stosb
+    rep stosd
     mov eax, [papf_l]
-    add eax, PA_CX
+    sub eax,[pa_pan_x]
+    add eax,PA_CX
     mov ebx, [papf_y]
-    add ebx, PA_CY
+    sub ebx,[pa_pan_y]
+    add ebx,PA_CY
     mov ecx, [papf_len]
     mov edx, 1
     push esi
-    movzx esi, byte [pa_cc]
-    call pa_box
+    mov esi, [pa_cc]
+    call pa_document_box
     pop esi
     mov dword [papf_dy], -1
 .nr:mov eax, [papf_y]
@@ -1524,14 +1620,14 @@ pa_flood:
     cmp eax, [pa_h]
     jge .nn
     imul eax, [pa_w]
-    add eax, PA_CANVAS
+    lea eax,[PA_CANVAS+eax*4]
     mov ebp, eax
     mov ebx, [papf_l]
     xor edi, edi
 .sc:cmp ebx, [papf_r]
     jg .nn
-    mov al, [ebp + ebx]
-    cmp al, [papf_t]
+    mov eax,[ebp+ebx*4]
+    cmp eax,[papf_t]
     jne .out
     test edi, edi
     jnz .nx
@@ -1560,10 +1656,12 @@ pa_flood:
 pa_caret:
     pushad
     mov eax, [pa_tx]
-    add eax, PA_CX
+    sub eax,[pa_pan_x]
+    add eax,PA_CX
     mov [r_x], eax
     mov eax, [pa_ty]
-    add eax, PA_CY
+    sub eax,[pa_pan_y]
+    add eax,PA_CY
     mov [r_y], eax
     mov dword [r_w], 2
     mov dword [r_h], 16
@@ -1588,8 +1686,8 @@ pa_char:
     movzx esi, al
     shl esi, 4
     add esi, [0x500]
-    mov al, [pa_col]
-    mov [pa_cc], al
+    mov eax, [pa_col]
+    mov [pa_cc], eax
     xor ebx, ebx
 .r: movzx edx, byte [esi + ebx]
     xor ecx, ecx
@@ -1645,9 +1743,10 @@ pa_unchar:
     mov [pa_t8], edx
     imul edx, [pa_w]
     add edx, eax
+    shl edx,2
     add edx, [pa_t6]
-    mov al, [edx]
-    mov [pa_cc], al
+    mov eax, [edx]
+    mov [pa_cc], eax
     push ebx
     push ecx
     mov eax, [pa_t7]
@@ -1768,31 +1867,15 @@ paint_hit:
     mov al, 208
     ret
 .gr:
-    cmp edi, PA_PALETTE_Y
+    cmp edi,364
     jb .old_grid
-    cmp edi, PA_PALETTE_Y + PA_PALETTE_ROWS * PA_SWATCH_PITCH
+    cmp edi,548
     jae .old_grid
-    mov eax, esi
-    sub eax, PA_PALETTE_X
-    xor edx, edx
-    mov ecx, PA_SWATCH_PITCH
-    div ecx
-    cmp eax, PA_PALETTE_COLS
+    cmp esi,6
+    jb .z
+    cmp esi,92
     jae .z
-    cmp edx, PA_SWATCH_SIZE
-    jae .z
-    mov ebx, eax
-    mov eax, edi
-    sub eax, PA_PALETTE_Y
-    xor edx, edx
-    div ecx
-    cmp edx, PA_SWATCH_SIZE
-    jae .z
-    imul eax, PA_PALETTE_COLS
-    add eax, ebx
-    cmp eax, EDITOR_COLOR_COUNT
-    jae .z
-    add eax, EDITOR_SWATCH_FIRST
+    mov al,100
     ret
 .old_grid:
     mov eax, esi
@@ -1831,15 +1914,49 @@ paint_hit:
     jae .z
     add eax, 200
     ret
-.cv:mov eax, esi
+.cv:
+    mov eax,[pa_bar_flags]
+    test al,1
+    jz .horizontal_bar
+    mov eax,[pa_view_w]
+    add eax,PA_CX+4
+    cmp esi,eax
+    jb .horizontal_bar
+    add eax,16
+    cmp esi,eax
+    jae .horizontal_bar
+    mov eax,edi
+    sub eax,PA_CY
+    cmp eax,[pa_view_h]
+    jae .horizontal_bar
+    mov al,101
+    ret
+.horizontal_bar:
+    test byte [pa_bar_flags],2
+    jz .canvas_point
+    mov eax,[pa_view_h]
+    add eax,PA_CY+4
+    cmp edi,eax
+    jb .canvas_point
+    add eax,16
+    cmp edi,eax
+    jae .canvas_point
+    mov eax,esi
+    sub eax,PA_CX
+    cmp eax,[pa_view_w]
+    jae .canvas_point
+    mov al,102
+    ret
+.canvas_point:
+    mov eax,esi
     sub eax, PA_CX
     jl .z
-    cmp eax, [pa_w]
+    cmp eax,[pa_view_w]
     jge .z
     mov eax, edi
     sub eax, PA_CY
     jl .z
-    cmp eax, [pa_h]
+    cmp eax,[pa_view_h]
     jge .z
     mov al, 229
     ret
@@ -1865,17 +1982,24 @@ paint_press:
     call paint_draw
     jmp .r
 .nt:
-    cmp al, EDITOR_SWATCH_FIRST
+    cmp al,101
+    je .scroll_bar
+    cmp al,102
+    je .scroll_bar
+    cmp al,100
+    jne .tools
+    call pa_colset
+    mov byte [pa_drag],4
+    jmp .r
+.scroll_bar:
+    cmp al,100
     jb .tools
-    cmp al, EDITOR_SWATCH_FIRST + EDITOR_COLOR_COUNT
-    jae .tools
-    sub al, EDITOR_SWATCH_FIRST
-    mov [pa_col], al
-    call pa_tools
-    call pa_palette
+    cmp al,102
+    ja .tools
+    call pa_bar_grab
     jmp .r
 .tools:
-    cmp al, 206
+    cmp al,206
     ja .ns
     cmp al, 200
     jb .r
@@ -1902,10 +2026,12 @@ paint_press:
     cmp al, 229
     jne .r
     mov eax, [m_x]
-    sub eax, PA_CX
+    sub eax,PA_CX
+    add eax,[pa_pan_x]
     mov [pa_px0], eax
     mov ebx, [m_y]
-    sub ebx, PA_CY
+    sub ebx,PA_CY
+    add ebx,[pa_pan_y]
     mov [pa_py0], ebx
     movzx ecx, byte [pa_tool]
     cmp ecx, 6
@@ -1918,11 +2044,11 @@ paint_press:
     je .fill
     cmp ecx, 3
     jae .shape
-    mov al, [pa_col]
+    mov eax, [pa_col]
     cmp cl, 1
     jne .b1
-    mov al, 15
-.b1:mov [pa_cc], al
+    mov eax,VID_INDEX_FLAG|15
+.b1:mov [pa_cc], eax
     movzx edx, byte [pa_size]
     mov [pa_dsz], dl
     mov eax, [pa_px0]
@@ -1938,8 +2064,8 @@ paint_press:
     call pa_flood
     jmp .r
 .shape:
-    mov al, [pa_col]
-    mov [pa_cc], al
+    mov eax, [pa_col]
+    mov [pa_cc], eax
     mov al, [pa_size]
     mov [pa_dsz], al
     mov eax, [pa_px0]
@@ -1955,8 +2081,8 @@ paint_press:
     mov edx, ebx
     imul edx, [pa_w]
     add edx, eax
-    mov al, [PA_CANVAS + edx]
-    mov [pa_col], al
+    mov eax,[PA_CANVAS+edx*4]
+    mov [pa_col], eax
     call pa_tools
     call pa_palette
     jmp .r
@@ -2001,14 +2127,26 @@ paint_press:
 ; Мышь двигается с нажатой кнопкой: рисуем дальше
 paint_move:
     pushad
+    cmp byte [pa_drag],5
+    jb .not_bar_drag
+    call pa_bar_set
+    jmp .r
+.not_bar_drag:
+    cmp byte [pa_drag],4
+    jne .not_color_drag
+    call pa_colset
+    jmp .r
+.not_color_drag:
     cmp byte [pa_drag], 3
     jne .n3
     call pa_slset
     jmp .r
 .n3:    mov eax, [m_x]
-    sub eax, PA_CX
+    sub eax,PA_CX
+    add eax,[pa_pan_x]
     mov ebx, [m_y]
-    sub ebx, PA_CY
+    sub ebx,PA_CY
+    add ebx,[pa_pan_y]
     cmp byte [pa_drag], 1
     jne .shape
     cmp eax, [pa_lx]
@@ -2115,42 +2253,34 @@ paint_key:
 ; Картинка из холста -> DATA_BUF ("PCF1", ширина, высота, 4 байта запаса, потом по 2 точки в байте), ecx = размер
 pa_pack:
     pushad
-    mov edi, DATA_BUF
-    mov dword [edi], 0x31464350
-    mov eax, [pa_w]
-    mov [edi + 4], eax
-    mov eax, [pa_h]
-    mov [edi + 8], eax
-    mov dword [edi + 12], 0
-    add edi, 16
-    mov esi, PA_CANVAS
-    mov ecx, [pa_w]
-    imul ecx, [pa_h]
-    mov edx, ecx
-    shr ecx, 1
-    jz .odd
-.p: mov al, [esi]
-    shl al, 4
-    or al, [esi + 1]
-    mov [edi], al
-    add esi, 2
-    inc edi
-    dec ecx
-    jnz .p
-.odd:
-    test edx, 1
-    jz .d
-    mov al, [esi]
-    shl al, 4
-    mov [edi], al
-    inc edi
-.d: sub edi, DATA_BUF
-    mov [pa_psz], edi
+    mov edi,DATA_BUF
+    mov dword [edi],'PCF2'
+    mov eax,[pa_w]
+    mov [edi+4],eax
+    mov eax,[pa_h]
+    mov [edi+8],eax
+    mov dword [edi+12],24
+    add edi,16
+    mov esi,PA_CANVAS
+    mov ecx,[pa_w]
+    imul ecx,[pa_h]
+.pixel:
+    lodsd
+    test eax,VID_INDEX_FLAG
+    jz .rgb
+    and eax,255
+    mov eax,[VID_PALETTE+eax*4]
+.rgb:
+    stosw
+    shr eax,16
+    stosb
+    loop .pixel
+    sub edi,DATA_BUF
+    mov [pa_psz],edi
     popad
-    mov ecx, [pa_psz]
+    mov ecx,[pa_psz]
     ret
 
-; Save: в тот же файл, а если файла ещё нет - спросить, куда
 paint_save:
     pushad
     cmp byte [pa_has], 0
@@ -2175,6 +2305,7 @@ paint_save:
     call pa_pack
     mov esi, fn_buf
     call file_write
+    jc .e
     mov byte [pa_dirty], 0
 .e: call wait_end
 .r: popad
@@ -2189,7 +2320,11 @@ pa_save_link:
     mov ecx, [pa_w]
     imul ecx, [pa_h]
     cld
-    rep movsb
+ .linked_pixel:
+    lodsd
+    and eax,15
+    stosb
+    loop .linked_pixel
     mov byte [it_mod], 1
     mov byte [pa_dirty], 0
     popad
@@ -2198,6 +2333,17 @@ pa_save_link:
 ; Открыть картинку из FloItge: холст уже лежит в PA_CANVAS, ebx - ширина, ecx - высота, edx - место картинки в документе
 paint_open_link:
     pushad
+    mov esi,0x200000
+    mov edi,PA_CANVAS
+    push ecx
+    imul ecx,ebx
+.expand:
+    movzx eax,byte [esi]
+    inc esi
+    or eax,VID_INDEX_FLAG
+    stosd
+    loop .expand
+    pop ecx
     mov [pa_w], ebx
     mov [pa_h], ecx
     mov [pa_lplace], edx
@@ -2261,8 +2407,13 @@ paint_open_named:
 .nonempty:
     cmp eax, 16
     jb .out
-    cmp dword [DATA_BUF], 0x31464350
+    cmp dword [DATA_BUF],'PCF1'
+    je .format_ok
+    cmp dword [DATA_BUF],'PCF2'
     jne .out
+    cmp dword [DATA_BUF+12],24
+    jne .out
+.format_ok:
     mov ebx, [DATA_BUF + 4]
     mov ecx, [DATA_BUF + 8]
     cmp ebx, 1
@@ -2275,10 +2426,16 @@ paint_open_named:
     ja .out
     mov edx, ebx
     imul edx, ecx
+    cmp dword [DATA_BUF],'PCF2'
+    je .rgb_size
     inc edx
-    shr edx, 1
-    add edx, 16
-    cmp edx, eax
+    shr edx,1
+    jmp .payload_size
+.rgb_size:
+    imul edx,3
+.payload_size:
+    add edx,16
+    cmp edx,eax
     ja .out
     mov [pa_w], ebx
     mov [pa_h], ecx
@@ -2286,25 +2443,38 @@ paint_open_named:
     mov edi, PA_CANVAS
     mov ecx, ebx
     imul ecx, [pa_h]
-    mov edx, ecx
-    shr ecx, 1
-    jz .uo
-.u: mov al, [esi]
-    mov ah, al
-    shr al, 4
-    and ah, 15
-    mov [edi], al
-    mov [edi + 1], ah
-    add edi, 2
+    cmp dword [DATA_BUF],'PCF2'
+    je .unpack_rgb
+    xor ebx,ebx
+.unpack_legacy:
+    movzx eax,byte [esi]
+    test ebx,1
+    jnz .low_nibble
+    shr eax,4
+.low_nibble:
+    and eax,15
+    or eax,VID_INDEX_FLAG
+    stosd
+    inc ebx
+    test ebx,1
+    jnz .legacy_next
     inc esi
-    dec ecx
-    jnz .u
-.uo:test edx, 1
-    jz .ud
-    mov al, [esi]
-    shr al, 4
-    mov [edi], al
-.ud:mov al, 3
+.legacy_next:
+    loop .unpack_legacy
+    jmp .ud
+.unpack_rgb:
+    movzx eax,word [esi]
+    movzx edx,byte [esi+2]
+    shl edx,16
+    or eax,edx
+    or eax,VID_RGB_FLAG
+    stosd
+    add esi,3
+    loop .unpack_rgb
+.ud:
+    mov dword [pa_pan_x],0
+    mov dword [pa_pan_y],0
+    mov al,3
     call z_hide_others
     mov byte [d2_paint], 1
     mov byte [pa_has], 1
@@ -2369,8 +2539,9 @@ pa_dsz      db 3
 pd_n        dd 0
 pd_x        dd 0
 pd_y        dd 0
-pa_col      db 0
-pa_cc       db 0
+pa_pick_pos dd 0
+pa_col      dd VID_INDEX_FLAG
+pa_cc       dd VID_INDEX_FLAG
 ; pa_menu in fixed module header
 pa_pv       db 0
 pa_text     db 0
@@ -2534,3 +2705,202 @@ paint_blank_pcf:
     popad
     mov ecx, 16+(PA_W*PA_H+1)/2
     ret
+
+pa_document_box:
+    mov [r_x],eax
+    mov [r_y],ebx
+    mov [r_w],ecx
+    mov [r_h],edx
+    test esi,VID_INDEX_FLAG
+    jz .literal
+    and esi,255
+.literal:
+    mov [r_c],esi
+    jmp pa_clipfill
+
+pa_viewport:
+    pushad
+    mov eax,[VID_DRAW_W]
+    sub eax,120
+    mov ebx,[VID_DRAW_H]
+    sub ebx,100
+    xor ecx,ecx
+    cmp [pa_h],ebx
+    jbe .width
+    or cl,1
+    sub eax,20
+.width:
+    cmp [pa_w],eax
+    jbe .height
+    or cl,2
+    sub ebx,20
+.height:
+    test cl,1
+    jnz .bounded
+    cmp [pa_h],ebx
+    jbe .bounded
+    or cl,1
+    sub eax,20
+.bounded:
+    mov [pa_bar_flags],ecx
+    cmp eax,[pa_w]
+    cmova eax,[pa_w]
+    cmp ebx,[pa_h]
+    cmova ebx,[pa_h]
+    mov [pa_view_w],eax
+    mov [pa_view_h],ebx
+    mov edx,[pa_w]
+    sub edx,eax
+    cmp [pa_pan_x],edx
+    jbe .y
+    mov [pa_pan_x],edx
+.y:
+    mov edx,[pa_h]
+    sub edx,ebx
+    cmp [pa_pan_y],edx
+    jbe .done
+    mov [pa_pan_y],edx
+.done:
+    popad
+    ret
+
+pa_view_bars:
+    pushad
+    mov eax,PA_CX
+    add eax,[pa_view_w]
+    add eax,4
+    mov ebx,PA_CY
+    mov ecx,[pa_view_h]
+    xor edx,edx
+    mov esi,ecx
+    mov edi,[pa_h]
+    mov ebp,[pa_pan_y]
+    test byte [pa_bar_flags],1
+    jz .horizontal
+    call sbar
+.horizontal:
+    mov eax,PA_CX
+    mov ebx,PA_CY+4
+    add ebx,[pa_view_h]
+    mov ecx,[pa_view_w]
+    mov edx,1
+    mov esi,ecx
+    mov edi,[pa_w]
+    mov ebp,[pa_pan_x]
+    test byte [pa_bar_flags],2
+    jz .done
+    call sbar
+.done:
+    popad
+    ret
+
+; Return the native thumb position/length/travel and selected axis pointers.
+pa_bar_geometry:
+    mov esi,pa_pan_y
+    mov edi,[pa_h]
+    mov ecx,[pa_view_h]
+    mov ebx,PA_CY
+    mov eax,[m_y]
+    cmp byte [pa_drag],6
+    jne .axis
+    mov esi,pa_pan_x
+    mov edi,[pa_w]
+    mov ecx,[pa_view_w]
+    mov ebx,PA_CX
+    mov eax,[m_x]
+.axis:
+    mov [pa_bar_mouse],eax
+    mov [pa_bar_start],ebx
+    mov [pa_bar_visible],ecx
+    sub edi,ecx
+    mov [pa_bar_max],edi
+    sub ecx,4
+    mov eax,ecx
+    imul eax,[pa_bar_visible]
+    add edi,[pa_bar_visible]
+    xor edx,edx
+    div edi
+    mov edx,16
+    cmp eax,edx
+    cmovb eax,edx
+    mov [pa_bar_thumb],eax
+    sub ecx,eax
+    mov [pa_bar_travel],ecx
+    mov eax,[esi]
+    imul eax,ecx
+    xor edx,edx
+    div dword [pa_bar_max]
+    add eax,[pa_bar_start]
+    add eax,2
+    ret
+pa_bar_grab:
+    sub al,96
+    mov [pa_drag],al
+    call pa_bar_geometry
+    mov ebx,[pa_bar_mouse]
+    sub ebx,eax
+    cmp ebx,[pa_bar_thumb]
+    jae .page
+    mov [pa_bar_grab_offset],ebx
+    ret
+.page:
+    mov byte [pa_drag],0
+    mov ebx,[esi]
+    cmp [pa_bar_mouse],eax
+    jae .down
+    sub ebx,[pa_bar_visible]
+    jmp .bound
+.down:
+    add ebx,[pa_bar_visible]
+.bound:
+    xor eax,eax
+    cmp ebx,eax
+    cmovl ebx,eax
+    cmp ebx,[pa_bar_max]
+    cmova ebx,[pa_bar_max]
+    mov [esi],ebx
+    jmp paint_draw
+pa_bar_set:
+    call pa_bar_geometry
+    mov eax,[pa_bar_mouse]
+    sub eax,[pa_bar_start]
+    sub eax,2
+    sub eax,[pa_bar_grab_offset]
+    xor edx,edx
+    cmp eax,edx
+    cmovl eax,edx
+    cmp eax,[pa_bar_travel]
+    cmova eax,[pa_bar_travel]
+    imul eax,[pa_bar_max]
+    xor edx,edx
+    div dword [pa_bar_travel]
+    mov [esi],eax
+    jmp paint_draw
+
+paint_wheel:
+    pushad
+    imul eax,16
+    add eax,[pa_pan_y]
+    xor edx,edx
+    cmp eax,edx
+    cmovl eax,edx
+    mov edx,[pa_h]
+    sub edx,[pa_view_h]
+    cmp eax,edx
+    cmova eax,edx
+    mov [pa_pan_y],eax
+    call paint_draw
+    popad
+    ret
+pa_view_w dd PA_W
+pa_view_h dd PA_H
+pa_pan_x dd 0
+pa_pan_y dd 0
+pa_bar_flags dd 0
+pa_bar_mouse dd 0
+pa_bar_start dd 0
+pa_bar_visible dd 0
+pa_bar_max dd 0
+pa_bar_thumb dd 0
+pa_bar_travel dd 0
+pa_bar_grab_offset dd 0

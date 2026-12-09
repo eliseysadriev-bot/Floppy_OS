@@ -28,7 +28,7 @@ TXTW     equ PGW - 2 * PGM
 TXTH     equ PGH - 2 * PGM
 VX0      equ 72                         ; область документа
 VY0      equ 80
-VW       equ 712
+VW       equ 1024
 VH       equ 520
 SBX      equ 784                        ; полоса прокрутки
 PGX      equ 169                        ; левый край страницы на экране
@@ -38,8 +38,12 @@ RMW      equ 216                        ; ширина
 %macro RC 5                             ; прямоугольник через it_rect (экран или буфер экспорта)
     mov dword [r_x], %1
     mov dword [r_y], %2
-    mov dword [r_w], %3
-    mov dword [r_h], %4
+    push eax
+    mov eax,%3
+    mov [r_w],eax
+    mov eax,%4
+    mov [r_h],eax
+    pop eax
     mov dword [r_c], %5
     call it_rect
 %endmacro
@@ -421,7 +425,7 @@ it_inpage:
     mov eax, [m_y]
     cmp eax, VY0
     jb .no
-    cmp eax, VY0 + VH
+    cmp eax,[it_view_bottom]
     jae .no
     sub eax, [it_dy]
     sub eax, PGGAP
@@ -532,7 +536,8 @@ it_showcaret:
     jge .d
     mov eax, edx
     jmp .s
-.d: lea edx, [ebx + ecx + 12 - VH]
+.d: lea edx,[ebx+ecx+12]
+    sub edx,[it_view_h]
     cmp edx, eax
     jle .s
     mov eax, edx
@@ -639,8 +644,8 @@ it_blit:
     mov ebx, VW
     mov esi, VX0
     mov edi, VY0
-    mov ecx, VW
-    mov edx, VH
+    mov ecx,[it_view_w]
+    mov edx,[it_view_h]
     call frame_copy
     jnc .vga
     mov byte [it_shv], 0
@@ -974,13 +979,15 @@ it_view:
     call it_lohi
     cmp byte [it_tobuf], 1
     je .ex
-    RC VX0, VY0, VW, VH, C_GRAY
+    RC VX0,VY0,[it_view_w],[it_view_h],C_GRAY
     cmp byte [it_have], 0
     jne .pg
     mov esi, s_hint                     ; документа ещё нет
     call strlen
-    shl ecx, 4
-    mov eax, VX0 + VW / 2
+    imul ecx,[VID_GLYPH_W]
+    mov eax,[it_view_w]
+    shr eax,1
+    add eax,VX0
     shr ecx, 1
     sub eax, ecx
     mov [t_x], eax
@@ -1508,7 +1515,7 @@ it_btn:
     call fill_rect
     mov esi, [bb_s]
     call strlen
-    shl ecx, 4
+    imul ecx,[VID_GLYPH_W]
     mov eax, [bb_w]
     sub eax, ecx
     shr eax, 1
@@ -1530,8 +1537,8 @@ it_btn:
 it_center:
     mov dword [r_c], C_BLACK
     call strlen
-    shl ecx, 4
-    mov eax, 800
+    imul ecx,[VID_GLYPH_W]
+    mov eax, [VID_DRAW_W]
     sub eax, ecx
     shr eax, 1
     mov [t_x], eax
@@ -1678,6 +1685,7 @@ it_icon:
     ret
 
 itge_draw:
+    call it_viewport
     pushad
     cld
     call mclip_off
@@ -1688,8 +1696,8 @@ itge_draw:
     RECT 0, 0, 800, 80, C_WHITE
     RECT 0, 38, 800, 2, C_BLACK
     RECT 0, 78, 800, 2, C_BLACK
-    RECT 0, 80, VX0 - 2, 520, C_WHITE
-    RECT VX0 - 2, 80, 2, 520, C_BLACK
+    RC_S 0,80,VX0-2,[it_view_h],C_WHITE
+    RC_S VX0-2,80,2,[it_view_h],C_BLACK
     mov dword [r_c], C_BLACK
     mov dword [t_x], 8
     mov dword [t_y], 2
@@ -1723,8 +1731,10 @@ it_vscreen:
     pushad
     mov dword [clp_x0], VX0
     mov dword [clp_y0], VY0
-    mov dword [clp_x1], VX0 + VW
-    mov dword [clp_y1], VY0 + VH
+    mov eax,[it_scroll_x]
+    mov [clp_x1],eax
+    mov eax,[it_view_bottom]
+    mov [clp_y1],eax
     call it_viewb
     call mclip_off
     popad
@@ -1749,24 +1759,26 @@ it_scrollbar:
     mov [it_lsc], eax
     mov eax, [it_np]
     mov [it_lnp], eax
-    RECT SBX, VY0, 16, VH, C_GRAY
+    RC_S [it_scroll_x],VY0,16,[it_view_h],C_GRAY
     call it_docheight
-    cmp eax, VH
+    cmp eax,[it_view_h]
     jle .r
     mov edi, eax
     push dword [sb_w]
     mov dword [sb_w], 16
-    mov eax, SBX
+    mov eax,[it_scroll_x]
     mov ebx, VY0
-    mov ecx, VH
+    mov ecx,[it_view_h]
     xor edx, edx
-    mov esi, VH
+    mov esi,[it_view_h]
     mov ebp, [it_scroll]
     call sbar
     pop dword [sb_w]
 
     ; Use the shared scrollbar's dimensions for FloItge's drag handling.
-    mov eax, (VH - 4) * VH
+    mov eax,[it_view_h]
+    sub eax,4
+    imul eax,[it_view_h]
     xor edx, edx
     div edi
     cmp eax, 16
@@ -1774,11 +1786,12 @@ it_scrollbar:
     mov eax, 16
 .length:
     mov [sb_len], eax
-    mov ecx, VH - 4
+    mov ecx,[it_view_h]
+    sub ecx,4
     sub ecx, eax
     mov eax, [it_scroll]
     imul eax, ecx
-    sub edi, VH
+    sub edi,[it_view_h]
     xor edx, edx
     div edi
     add eax, VY0 + 2
@@ -2130,19 +2143,19 @@ it_partial:
     mov eax, VY0
 .b: mov [clp_y0], eax
     mov eax, [it_ax1]
-    cmp eax, VX0 + VW
+    cmp eax,[it_scroll_x]
     jle .c
-    mov eax, VX0 + VW
+    mov eax,[it_scroll_x]
 .c: add eax, 7
     and eax, -8
-    cmp eax, VX0 + VW
+    cmp eax,[it_scroll_x]
     jle .c2
-    mov eax, VX0 + VW
+    mov eax,[it_scroll_x]
 .c2:mov [clp_x1], eax
     mov eax, [it_ay1]
-    cmp eax, VY0 + VH
+    cmp eax,[it_view_bottom]
     jle .d
-    mov eax, VY0 + VH
+    mov eax,[it_view_bottom]
 .d: mov [clp_y1], eax
     call it_viewb
     call mclip_off
@@ -2563,10 +2576,10 @@ itge_hit:
     mov al, [it_size_hits + eax]
     ret
 .view:
-    cmp esi, SBX
+    cmp esi,[it_scroll_x]
     jb .doc
     call it_docheight
-    cmp eax, VH
+    cmp eax,[it_view_h]
     jle .o
     mov al, 140
     ret
@@ -2718,7 +2731,7 @@ itge_press:
 ; Нажатие на полосу прокрутки: ползунок берём там, где нажали
 it_sbpress:
     call it_docheight
-    cmp eax, VH
+    cmp eax,[it_view_h]
     jle .r
     mov eax, [m_y]
     sub eax, [sb_pos]
@@ -2737,7 +2750,8 @@ it_sbpress:
 ; Прокрутка по положению мыши (ползунок тянут)
 it_sbmove:
     pushad
-    mov ecx, VH - 4
+    mov ecx,[it_view_h]
+    sub ecx,4
     sub ecx, [sb_len]
     jle .r
     mov eax, [m_y]
@@ -2750,7 +2764,7 @@ it_sbmove:
     mov eax, ecx
 .b: mov ebx, eax
     call it_docheight
-    sub eax, VH
+    sub eax,[it_view_h]
     imul eax, ebx
     xor edx, edx
     div ecx
@@ -3011,7 +3025,7 @@ itge_move:
     sub eax, 24
     call it_setscroll
     jmp .t2
-.t1:cmp eax, VY0 + VH
+.t1:cmp eax,[it_view_bottom]
     jl .t2
     mov eax, [it_scroll]
     add eax, 24
@@ -3094,7 +3108,7 @@ itge_rclick:
     mov eax, [m_x]
     cmp eax, VX0
     jb .d
-    cmp eax, SBX
+    cmp eax,[it_scroll_x]
     jae .d
     mov eax, [m_y]
     cmp eax, VY0
@@ -3741,7 +3755,9 @@ it_place:
     mov eax, PGW / 2
 .a: mov [edi + 4], eax
     mov eax, [it_scroll]
-    add eax, VH / 2
+    mov edx,[it_view_h]
+    shr edx,1
+    add eax,edx
     mov ecx, [edi + 32]
     shr ecx, 1
     add ecx, PGGAP
@@ -4180,10 +4196,12 @@ itge_key:
     mov eax, [it_scroll]                ; PgUp, PgDn - только листаем
     cmp dl, 0x98
     jne .pdn
-    sub eax, VH - 40
+    sub eax,[it_view_h]
+    add eax,40
     jmp .pg
 .pdn:
-    add eax, VH - 40
+    add eax,[it_view_h]
+    sub eax,40
 .pg:call it_setscroll
     call it_refresh
     jmp .r
@@ -4731,8 +4749,15 @@ it_paste_pcf:
     mov [it_fsz], eax
     cmp eax, 16
     jb .out
-    cmp dword [DATA_BUF], 0x31464350     ; "PCF1"
+    mov byte [it_pcf_rgb],0
+    cmp dword [DATA_BUF],'PCF1'
+    je .pcf_format
+    cmp dword [DATA_BUF],'PCF2'
     jne .out
+    cmp dword [DATA_BUF+12],24
+    jne .out
+    mov byte [it_pcf_rgb],1
+.pcf_format:
     mov ebx, [DATA_BUF + 4]
     mov ecx, [DATA_BUF + 8]
     cmp ebx, 1
@@ -4745,9 +4770,15 @@ it_paste_pcf:
     ja .out
     mov eax, ebx
     imul eax, ecx
+    cmp byte [it_pcf_rgb],0
+    jne .rgb_size
     inc eax
-    shr eax, 1
-    add eax, 16
+    shr eax,1
+    jmp .pcf_size
+.rgb_size:
+    imul eax,3
+.pcf_size:
+    add eax,16
     cmp eax, [it_fsz]
     ja .out
     mov [it_pw0], ebx
@@ -4811,13 +4842,7 @@ it_paste_pcf:
     jae .dn
     add edx, eax
     push eax
-    mov eax, edx
-    shr eax, 1
-    mov al, [DATA_BUF + 16 + eax]
-    test dl, 1
-    jnz .lo
-    shr al, 4
-.lo:and al, 15
+    call it_pcf_pixel
     cmp al, 15
     je .nx2
     movzx eax, al
@@ -5170,3 +5195,96 @@ s_k_n   db "Ctrl + N", 0
 s_k_e   db "Ctrl + E", 0
 s_k_p   db "Ctrl + P", 0
 s_k_empty db 0
+
+it_viewport:
+    pushad
+    mov eax,[VID_DRAW_W]
+    cmp dword [native_doc_dx],0
+    je .native
+    mov eax,800
+.native:
+    mov edx,eax
+    sub eax,800
+    sar eax,1
+    add eax,PGX
+    mov [it_px0],eax
+    sub edx,88
+    mov [it_view_w],edx
+    add edx,VX0
+    mov [it_scroll_x],edx
+    mov eax,[native_doc_h]
+    mov [it_view_h],eax
+    add eax,VY0
+    mov [it_view_bottom],eax
+    mov byte [it_shv],0
+    popad
+    ret
+it_view_w dd 712
+it_view_h dd 520
+it_scroll_x dd 784
+it_view_bottom dd 600
+
+; Decode PCF pixels for SGA's existing 16-color embedded-image storage.
+; EDX=source pixel offset, AL=index; preserve all other caller registers.
+it_pcf_pixel:
+    pushad
+    cmp byte [it_pcf_rgb],0
+    jne .rgb
+    mov eax,edx
+    shr eax,1
+    mov al,[DATA_BUF+16+eax]
+    test dl,1
+    jnz .low
+    shr al,4
+.low:
+    and eax,15
+    jmp .return
+.rgb:
+    lea esi,[edx+edx*2+DATA_BUF+16]
+    movzx ebx,word [esi]
+    movzx eax,byte [esi+2]
+    shl eax,16
+    or ebx,eax
+    sub esp,8
+    mov dword [esp],0x7fffffff
+    mov dword [esp+4],0
+    xor ecx,ecx
+.next:
+    mov edi,[VID_PALETTE+ecx*4]
+    mov eax,ebx
+    and eax,255
+    mov edx,edi
+    and edx,255
+    sub eax,edx
+    imul eax,eax
+    mov ebp,eax
+    mov eax,ebx
+    shr eax,8
+    and eax,255
+    mov edx,edi
+    shr edx,8
+    and edx,255
+    sub eax,edx
+    imul eax,eax
+    add ebp,eax
+    mov eax,ebx
+    shr eax,16
+    shr edi,16
+    sub eax,edi
+    imul eax,eax
+    add ebp,eax
+    cmp ebp,[esp]
+    jae .advance
+    mov [esp],ebp
+    mov [esp+4],ecx
+.advance:
+    inc ecx
+    cmp ecx,16
+    jb .next
+    mov eax,[esp+4]
+    add esp,8
+.return:
+    mov [esp+28],eax
+    popad
+    ret
+it_pcf_rgb db 0

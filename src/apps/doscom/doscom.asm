@@ -792,9 +792,11 @@ c_hit:
 .surface:
     cmp ebx, 38
     jae .toolbar
-    cmp ebx, 8
+    add eax,800
+    sub eax,[VID_SW]
+    cmp ebx,8
     jb .none
-    cmp ebx, 30
+    cmp ebx,30
     jae .none
     cmp eax, 736
     jb .none
@@ -912,7 +914,7 @@ c_draw:
     RECT 0,78,800,2,C_BLACK
     mov eax, 0
     mov ebx, 2
-    mov edx, 800
+    mov edx,[VID_SW]
     mov esi, c_title
     call sys_modal_center
     mov eax, 8
@@ -936,7 +938,8 @@ c_draw:
     jne .minusstate
     inc edi
 .minusstate:
-    mov eax, 736
+    mov eax,[VID_SW]
+    sub eax,64
     mov ebx, 8
     call mbtn
     call c_hit
@@ -947,7 +950,8 @@ c_draw:
     jne .closestate
     inc edi
 .closestate:
-    mov eax, 764
+    mov eax,[VID_SW]
+    sub eax,36
     mov ebx, 8
     call xbtn
     popad

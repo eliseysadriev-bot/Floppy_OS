@@ -117,7 +117,7 @@ calc_draw:
     call calc_box
     mov esi, s_flocalc
     call strlen
-    shl ecx, 4
+    imul ecx,[VID_GLYPH_W]
     mov eax, [calc_w]
     sub eax, ecx
     shr eax, 1
@@ -249,15 +249,21 @@ calc_table dd calc_tab
 calc_layout:
     pushad
     mov dword [calc_table], calc_tab
-    cmp dword [calc_w], 800
+    mov eax,[VID_SW]
+    cmp [calc_w],eax
     jne .ordinary
-    cmp dword [calc_h], 600
+    mov eax,[VID_SH]
+    cmp [calc_h],eax
     jne .ordinary
     mov esi, calc_tab
     call [calc_scale_api]
     mov dword [calc_table], 0x2E4000
-    mov dword [cvw], 796
-    mov dword [cvh], 518
+    mov eax,[calc_w]
+    sub eax,4
+    mov [cvw],eax
+    mov eax,[calc_h]
+    sub eax,82
+    mov [cvh],eax
     mov word [cvb], 0
     mov dword [csx], 0
     mov dword [csy], 0
@@ -364,7 +370,7 @@ calc_disp:
     call calc_fmt
     mov esi, calc_buf
     call strlen
-    shl ecx, 4
+    imul ecx,[VID_GLYPH_W]
     mov eax, [cw_x]
     add eax, 332
     sub eax, ecx

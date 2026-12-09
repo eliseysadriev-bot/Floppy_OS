@@ -935,7 +935,7 @@ FS_PARENT_CALL dir_rename, fs3_rename_root
 
 fs_write_data:
     pushad
-    cmp ecx, 262143
+    cmp ecx, 4194303
     ja .bad
     mov ebp, ecx
     call fs3o_find

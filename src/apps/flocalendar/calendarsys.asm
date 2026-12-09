@@ -64,3 +64,7 @@ section .tail start=38400 align=1
 times HB_VOLUME_BYTES - CAL_OFFSET - (512-437)*512 db 0
 dd HB_LAYOUT_MAGIC
 times HB_DISK_BYTES - HB_VOLUME_BYTES - 4 db 0
+
+section .view start=(HB_DISK_BYTES-CAL_OFFSET) vstart=VIDUI_BASE align=1
+%include "src/kernel/display_manager.asm"
+times VIDUI_BYTES-($-$$) db 0

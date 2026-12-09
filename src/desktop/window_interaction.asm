@@ -141,15 +141,15 @@ aw_popup_draw:
 aw_popup_copy:
     pushad
     mov eax, edi
-    imul eax, 800
-    add eax, esi
+    imul eax, VID_ROW
+    lea eax,[eax+esi*4]
     add eax, [aw_source]
     mov ebx, [aw_geom]
     add esi, [ebx]
     add esi, 2
     add edi, [ebx+4]
     add edi, 2
-    mov ebx, 800
+    mov ebx, VID_ROW
     call frame_copy
     popad
     ret

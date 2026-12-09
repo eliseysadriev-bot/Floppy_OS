@@ -39,12 +39,12 @@ dk_open:
 .initial_height:
     mov [dk_h], eax
     call dk_layout
-    mov eax, 800                        ; окно по центру экрана
+    mov eax,[VID_SW]                        ; окно по центру экрана
     sub eax, [dk_w]
     shr eax, 1
     and eax, -8
     mov [dk_x], eax
-    mov eax, 600
+    mov eax,[VID_SH]
     sub eax, [dk_h]
     shr eax, 1
     and eax, -2
@@ -148,9 +148,14 @@ dk_layout:
 .sizes:
     mov eax, [dk_y]
     add eax, [dk_h]
-    cmp eax, 592
+    mov edx,[VID_SH]
+    bt dword [ws_mask],5
+    jc .screen_limit
+    sub edx,8
+.screen_limit:
+    cmp eax,edx
     jbe .done
-    mov eax, 592
+    mov eax,edx
     sub eax, [dk_h]
     and eax, -2
     mov [dk_y], eax

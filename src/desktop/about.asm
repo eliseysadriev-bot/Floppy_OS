@@ -388,7 +388,8 @@ draw_about_btn:
     CRECT 23, 53, 103, 73, C_WHITE, 1, 0, 0, 1
     mov esi, s_about                    ; надпись по центру кнопки
     call strlen
-    shl ecx, 3
+    imul ecx,[VID_GLYPH_W]
+    shr ecx,1
     mov eax, 126
     sub eax, ecx
     mov [t_x], eax
@@ -399,7 +400,8 @@ draw_about_btn:
 .p: CRECT 24, 54, 106, 76, C_BLACK, 2, 1, 1, 2
     mov esi, s_about
     call strlen
-    shl ecx, 3
+    imul ecx,[VID_GLYPH_W]
+    shr ecx,1
     mov eax, 130
     sub eax, ecx
     mov [t_x], eax

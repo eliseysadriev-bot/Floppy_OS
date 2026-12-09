@@ -600,11 +600,14 @@ ist_draw_scene:
     mov [r_x], eax
     mov dword [r_y], 0
     mov dword [r_w], 2
-    mov dword [r_h], 600
+    mov eax,[VID_SH]
+    mov [r_h],eax
     mov dword [r_c], 4
     call fill_rect
     inc ebx
-    cmp ebx, 200
+    mov eax,[VID_SW]
+    shr eax,2
+    cmp ebx,eax
     jb .stripe
     mov eax, [ist_x]
     add eax, 8
@@ -631,7 +634,8 @@ ist_draw_scene:
     mov esi, s_ist_t
     call strlen
     shl ecx, 3
-    mov eax, 400
+    mov eax,[VID_SW]
+    shr eax,1
     sub eax, ecx
     mov ebx, [ist_y]
     add ebx, 6
@@ -733,7 +737,7 @@ ist_layout:
     jz .next
     inc dword [ist_lines_count]
     call strlen
-    shl ecx, 4
+    imul ecx,[VID_GLYPH_W]
     add ecx, 48
     cmp ecx, ebp
     jbe .next
@@ -749,7 +753,7 @@ ist_layout:
     mov ebp, 640
 .width:
     mov [ist_w], ebp
-    mov eax, 800
+    mov eax,[VID_SW]
     sub eax, ebp
     shr eax, 1
     mov [ist_x], eax
@@ -772,12 +776,15 @@ ist_layout:
     jne .round
     mov eax, 252
     mov dword [ist_w], 640
-    mov dword [ist_x], 80
+    mov edx,[VID_SW]
+    sub edx,640
+    shr edx,1
+    mov [ist_x],edx
 .round:
     add eax, 7
     and eax, -8
     mov [ist_h], eax
-    mov ebx, 600
+    mov ebx,[VID_SH]
     sub ebx, eax
     shr ebx, 1
     mov [ist_y], ebx
@@ -799,16 +806,32 @@ ist_layout:
     jmp .done
 .profile:
     mov dword [ist_nav_w], 160
-    mov dword [ist_x], 80
-    mov dword [ist_y], 64
+    mov edx,[VID_SW]
+    sub edx,640
+    shr edx,1
+    mov [ist_x],edx
+    mov edx,[VID_SH]
+    sub edx,496
+    shr edx,1
+    mov [ist_y],edx
     mov dword [ist_w], 640
     mov dword [ist_h], 496
-    mov dword [ist_option_y], 168
-    mov dword [ist_nav_y], 512
-    mov dword [ist_back_x], 104
-    mov dword [ist_next_x], 536
+    mov edx,[ist_y]
+    add edx,104
+    mov [ist_option_y],edx
+    mov edx,[ist_y]
+    add edx,448
+    mov [ist_nav_y],edx
+    mov edx,[ist_x]
+    add edx,24
+    mov [ist_back_x],edx
+    mov edx,[ist_x]
+    add edx,456
+    mov [ist_next_x],edx
 .done:
-    mov eax, 400-160
+    mov eax,[VID_SW]
+    shr eax,1
+    sub eax,160
     mov [ist_combo_x], eax
     mov eax, [ist_option_y]
     add eax, 38
@@ -826,39 +849,49 @@ ist_profile_draw:
     mov [r_x], eax
     mov dword [r_y], 0
     mov dword [r_w], 2
-    mov dword [r_h], 600
+    mov eax,[VID_SH]
+    mov [r_h],eax
     mov dword [r_c], 4
     call fill_rect
     inc ebx
-    cmp ebx, 200
+    mov eax,[VID_SW]
+    shr eax,2
+    cmp ebx,eax
     jb .background
-    RECT 88, 72, 640, 496, C_BLACK
-    RECT 80, 64, 640, 496, C_BLACK
-    RECT 82, 66, 636, 492, C_WHITE
-    RECT 82, 104, 636, 2, C_BLACK
+    MODRECT ist_x,ist_y,8,8,640,496,C_BLACK
+    MODRECT ist_x,ist_y,0,0,640,496,C_BLACK
+    MODRECT ist_x,ist_y,2,2,636,492,C_WHITE
+    MODRECT ist_x,ist_y,2,40,636,2,C_BLACK
     mov esi, s_ist_t
     call strlen
     shl ecx, 3
-    mov eax, 400
+    mov eax,[VID_SW]
+    shr eax,1
     sub eax, ecx
-    mov ebx, 70
+    mov ebx,[ist_y]
+    add ebx,6
     mov ecx, C_BLACK
     call ist_txt
     mov esi, s_ist_package
-    mov eax, 104
-    mov ebx, 124
+    mov eax,[ist_x]
+    add eax,24
+    mov ebx,[ist_y]
+    add ebx,60
     mov ecx, C_BLACK
     call ist_txt
     mov esi, s_ist_programs
-    mov eax, 352
+    mov eax,[ist_x]
+    add eax,272
     call ist_txt
-    RECT 336, 122, 2, 386, C_BLACK
-    call ist_choice_layout
+    MODRECT ist_x,ist_y,256,58,2,386,C_BLACK
+    mov eax,[ist_x]
+    add eax,24
+    mov [ist_choice_x],eax
     xor edi, edi
 .profiles:
     mov ebx, edi
     imul ebx, 40
-    add ebx, 168
+    add ebx,[ist_option_y]
     call ist_radio_draw
     mov ecx, C_BLACK
 .label:
@@ -880,8 +913,9 @@ ist_profile_draw:
     mov esi, [app_labels+edi*4]
     mov ebx, edx
     shl ebx, 5
-    add ebx, 168
-    mov eax, 352
+    add ebx,[ist_option_y]
+    mov eax,[ist_x]
+    add eax,272
     mov ecx, C_BLACK
     call ist_txt
     inc edx
@@ -1173,12 +1207,15 @@ ist_choice_layout:
     inc edi
     jmp .measure
 .width:
-    shl ebp, 4
+    imul ebp,[VID_GLYPH_W]
     add ebp, 32
-    mov eax, 400
+    mov eax,[VID_SW]
+    shr eax,1
     cmp byte [ist_st], 13
     jne .center
-    mov eax, 208
+    mov eax,[VID_SW]
+    shr eax,1
+    sub eax,192
 .center:
     mov [ist_choice_w], ebp
     shr ebp, 1
@@ -1274,7 +1311,7 @@ ist_navigation_draw:
     mov byte [ist_single], 129
 .single:
     call strlen
-    shl ecx, 4
+    imul ecx,[VID_GLYPH_W]
     add ecx, 32
     cmp ecx, 160
     jae .width
@@ -1282,7 +1319,8 @@ ist_navigation_draw:
 .width:
     mov [ist_nav_w], ecx
     shr ecx, 1
-    mov eax, 400
+    mov eax,[VID_SW]
+    shr eax,1
     sub eax, ecx
     mov [ist_single_x], eax
     mov cl, [ist_single]

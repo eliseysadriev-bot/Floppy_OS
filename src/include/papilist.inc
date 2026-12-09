@@ -19,3 +19,5 @@ PAPI paint_blank_pcf
 
 ; Ordinary close route, including the unsaved-work question.
 PAPI paint_exit
+
+PAPI paint_wheel

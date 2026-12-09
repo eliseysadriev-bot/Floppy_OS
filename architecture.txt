@@ -1,7 +1,7 @@
 Floppy OS architecture and maintenance map
 
-Updated: 2026-12-07
-Code baseline: e6ef81a plus native window/wallpaper changes mapped below.
+Updated: 2026-12-09
+Code baseline: 48816e8 plus the Display/View implementation mapped below.
 This describes the current implementation, not every planned 2.0 feature.
 All paths below are relative to the repository root unless stated otherwise.
 
@@ -30,7 +30,7 @@ until the author's final version-label update.
 AGENTS.md and .cursor/rules/scrollbar-cursor.mdc contain repository rules.
 Use the existing native font, palette, shadows, buttons and pointer behavior.
 Interface colors are black, white, gray and blue; yellow is not an interface
-color. Editors can still use all 16 image/text colors. System text files and
+color. Editors retain their document colors; FloPaint also supports truecolor PCF2. System text files and
 architecture notes are English. Do not invent extra features while fixing one.
 
 2. Repository map
@@ -111,15 +111,19 @@ loaded from LBA 483. Do not treat it as another independent disk image.
 calendarsys.bin is also the container for those extensions and image padding.
 It is much larger than the 8 KiB calendar module itself. Its tail provisions
 the filesystem volume and hibernation area so concatenation produces pm.img.
-A provisioned pm.img is 96 MiB: first 64 MiB for the native volume, followed by
-a layout-signature sector (FHSP), commit sector and hibernation storage.
+A provisioned pm.img is 128 MiB plus a 16 KiB display-settings extension.
+The first 64 MiB remain the native volume. FHSP, the hibernation commit and
+payload follow it; VDUI starts at byte 128 MiB. A 64 MiB installed target
+loads VDUI from flopsys/display.sys instead. Existing filesystem data and SETG
+are preserved when patching an existing image.
 See src/include/hibernate_layout.inc for the authoritative constants.
 
 Boot flow:
 - src/boot/boot.asm uses BIOS INT 13h extensions to read the kernel/modules.
 - It calls the real-mode entry at physical 0x2F400. bootmenu.asm still exists
   and implements boot selection; the GUI loading cover is a separate layer.
-- It reads BIOS memory/font information, selects 800x600 16-color graphics,
+- It reads BIOS memory/font information and runs the boot16 VBE selector.
+  The default is 1024x768, 256 colors; saved modes are validated. It then
   enables A20, installs a flat GDT, enters protected mode and jumps to 0x10000.
 - The calendar is initially read at 0x50000, then moved to 0x54000 before
   0x50000 is reused for filesystem buffers. calendar_reload_ata reloads it
@@ -171,27 +175,32 @@ other users, minimum-RAM checks and the hibernation snapshot ranges.
 0x54000:         relocated native calendar module.
 0x60000:         KBSS scratch buffers; size in kconst.inc.
 0x90000:         initial protected-mode stack top.
-0xA0000:         planar VGA aperture, not a linear 800x600 byte framebuffer.
-0x100000:        legacy scroll-frame scratch surface.
-0x180000:        FloText small-document buffer.
-0x190000:        shared clipboard storage.
-0x1A0000:        FloTerm history; related command buffers are nearby.
-0x200000:        FloPaint 680x500 indexed canvas.
-0x400000:        DATA_BUF used by older whole-file APIs.
-0x500000:        FloPaint undo snapshots; ten 340000-byte slots.
-0x900000 range:  COM code/state/private guest memory/VGA and FAT12 services;
-                use comabi.inc and fat12abi.inc for exact non-overlap ranges.
-0xA00000 range:  FloItge pictures/text/layout/undo/export buffers; exact map
-                is at the top of itge_body.asm.
-0xD00000:        retained render canvas, with front copy at 0xD80000 and dirty
-                row bounds at 0xE00000. Do not reuse these for app scratch.
-0x1000000:       FloText long-document buffer (4 MiB), followed by staging,
-                line index and long clipboard, through the 29 MiB boundary.
+0xA0000:         legacy planar VGA aperture; VBE uses the reported LFB address.
+0x180000:        legacy FloText grid buffer; native documents use streaming.
+0x190000:        short clipboard storage.
+0x1A0000:        terminal history and related buffers.
+0x400000:        DATA_BUF; whole-file reads/writes are bounded below 8 MiB.
+0x900000 range:  DOS interpreter/state, guest RAM and FAT12; see comabi.inc.
+0x941C00:        display driver in reserved compatibility-extension padding.
+0xA00000 range:  Itge model/layout/export; see its local memory map.
+0xE20000:        VDUI code/state; pristine code copy at 0xE30000.
+0x1000000:       long Text buffer, staging, line index, clipboard through 30 MiB.
+0x1E00000:       expanded native font atlas (16x32 source plus stroke dilation).
+0x1F00000:       disposable DOS graphics surface, 1024-byte row pitch.
+0x2000000:       RGB wallpaper, 4096-byte row pitch, maximum 1024x768.
+0x2400000:       RGB/index-tagged Paint canvas, maximum 904x668; ten full undo
+                slots follow. Reserved range ends at 0x3E00000.
+0x4000000:       retained RGB canvas; front 0x4300000, desktop 0x4600000.
+0x4900000:       five 3 MiB app caches; background scratch 0x5800000.
+0x5B00000:       packed presentation cache without the pointer.
+0x5F00000:       dirty bounds and coordinate mappings.
+0x63000:         display state; real-mode information starts at 0x6C00.
 
-Use the constants in the owning source instead of copying this list into
-new code. Low-RAM rendering/editor fallbacks exist. Combined-feature tests
-normally use 96 or 128 MiB; this is a test configuration, not a claim that
-every feature has the same minimum-memory requirement.
+Use videoabi.inc and hibernate.asm as the authoritative range definitions.
+The VBE renderer needs about 96 MiB; normal tests/run use 128 MiB. A legacy
+VGA fallback remains. Hibernation additionally needs enough RAM for its staging
+payload: low/kernel state, 1..30 MiB and wallpaper/Paint 32..62 MiB. Disposable
+render caches and the DOS display cache are invalidated before snapshotting.
 
 7. Filesystems and disk context
 
@@ -300,19 +309,21 @@ restores the existing calendar view through cal_open.
 
 10. Rendering, fonts and cursor artwork
 
-The screen is 800x600 with 16 indexed VGA colors. The current native UI font
-uses 8x16 glyph data enlarged to 16x32. flofont.inc supplies the Latin glyphs;
-rufont.inc supplies Russian glyphs. ui_tr/ru_dict.inc select translated text.
-Russian glyph codes use the existing single-byte font conventions; do not
-insert UTF-8 bytes directly into runtime strings expecting them to render.
-Measure translated strings with shared strlen and leave enough button space.
+The default VBE output is 1024x768/256 colors. Supported modes are enumerated
+from BIOS, capped at 1024x768. The native UI font uses 8x16 source glyphs at
+16x32 logical size. flofont.inc supplies Latin and rufont.inc Russian glyphs.
+Translations use the existing single-byte font convention, never raw UTF-8.
 
-render_dirty.asm owns a retained RAM canvas, last committed pixels and dirty
-scanline ranges. fill_rect/text primitives feed that canvas. frame_begin /
-frame_end in scroll_frame.asm group drawing, and render_flush uploads only
-changed eight-pixel groups to planar VGA. A scene may be recomposed in RAM
-without uploading the whole screen. "Do not redraw the screen" here means
-avoid unnecessary visible VGA writes; it does not forbid RAM composition.
+src/video/driver32.inc owns RGB/index-tagged retained surfaces, quantization,
+VBE upload, dirty bounds and pointer composition. render_dirty.asm preserves
+the old kernel interfaces through short trampolines. Output can be 2, 4, 16,
+256 or truecolor; restricted output never rewrites document pixels. Indexed
+8-bit and direct 24/32-bit LFB modes use their actual BIOS row pitch.
+frame_begin/frame_end group drawing; only changed regions reach the LFB.
+Small physical modes scale a minimum 800x600 logical desktop. Larger modes
+provide more workspace. Separate UI/text controls constrain glyph growth to
+available control size; text thickens through binary one-pixel dilation, with
+no interpolated gray edges. Pointer restoration uses the presentation cache.
 
 The low-memory path uses the older scroll-frame buffer/fallback rendering.
 The pointer is composed separately and must be preserved while unchanged
@@ -330,13 +341,17 @@ streamed large-file
 editing, line index, selection and staging are in text_stream. Do not infer
 current large-file support from an older comment saying all FloText is 256 KiB.
 
-FloPaint: src/apps/flopaint/paintsys.asm + paint_body.asm. Indexed canvas,
+FloPaint: src/apps/flopaint/paintsys.asm + paint_body.asm. Tagged RGB canvas,
 brush/tool input, palette, drawing, undo/redo and PCF serialization live here.
-PCF1 stores image dimensions and packed 4-bit pixels.
+PCF1 remains readable (packed 4-bit pixels). PCF2 has a 16-byte header
+(PCF2, width, height, 24) and packed little-endian BGR24 pixels. Its rainbow
+slider replaces swatches. Viewport panning preserves oversized drawings.
 
 FloItge: src/apps/floitge/itgesys.asm + itge_body.asm. Styled text cells,
 layout, embedded pictures, toolbar/context tools, selection and undo live here.
 SGA2 is the document format. Export produces .sga; .pcf/.txt can be imported.
+PCF1 and PCF2 both insert as existing 16-color SGA pictures. RGB import chooses
+the nearest native palette entry and leaves the source PCF2 file untouched.
 
 FloFile: src/apps/flofile/filesys.asm includes files_body.asm, file_tools.asm
 and file_tools_ui.asm. It owns file association/launch dispatch, list/context
@@ -364,7 +379,8 @@ behavior and PC Speaker bridging. comabi.inc fixes its memory/service layout.
 
 A checked private guest memory/register model executes a bounded DOS .com
 subset, one guest at a time. Text and mode 13h graphics are supported with
-host scaling/16-color conversion; arbitrary DOS programs are not guaranteed.
+host scaling and the selected output palette; arbitrary DOS programs are not
+guaranteed.
 Guest execution yields to host input/rendering. Preserve those budgets: a
 large uninterrupted instruction slice makes the native mouse unresponsive.
 The native title omits .com. The X and File/Exit/Ctrl+E share the existing
@@ -479,20 +495,20 @@ order is minus, square, X. Modal System, Open/Save to and error windows never
 enter this path. Existing File and unsaved-work close routes remain in use.
 
 src/desktop/app_windows.asm wraps existing module API entries inside the kernel;
-module jump-table offsets stay unchanged. Apps retain logical 800x600 drawing,
-text metrics and model coordinates. A normal window presents a 1:1 viewport
-with native horizontal/vertical scrollbars; this is not document reflow or a
-scaled screenshot. File/Help lose four pixels of padding, not font pixels.
+module jump-table offsets stay unchanged. Apps use logical display dimensions
+and preserve model coordinates. Text reflows to the client width. Drawing
+editors use native viewport bars while compact controls retain native glyphs.
+The client is not a uniformly scaled screenshot. File/Help lose four pixels
+of padding, not font pixels.
 Active drawing updates an app surface, then composites it into the retained
-desktop. Only changed VGA pixel groups are uploaded. Pure hover/hit wrappers
+desktop. Only changed framebuffer regions are uploaded. Pure hover/hit wrappers
 convert coordinates without copying or painting a screen. Physical/logical
 mouse handoff is atomic and the IRQ keeps physical movement separately.
 
 aw_mode keeps the per-app window state; the existing z_stk keeps inactive app
 sessions. aw_valid describes disposable render caches, never document data.
-The cache region starts at 0x2000000: five 480000-byte surfaces followed by one
-480000-byte background scratch surface. Windowed full-app views require at
-least 36 MiB of BIOS-reported extended RAM. Caches are outside the hibernation
+The cache region starts at VID_AW_BASE (0x4900000), with five 3 MiB surfaces
+and background scratch at 0x5800000. These belong to the VBE RAM layout. Caches are outside the hibernation
 payload and overlap the temporary hibernation staging area. hibernate_save
 invalidates them before capturing the payload, including the I/O failure path;
 render_reset also invalidates them. Hidden views rebuild from app models.
@@ -506,11 +522,10 @@ jump table; hidden Calendar chrome is never drawn over its restore badge.
 
 18. PCF desktop wallpaper (2026-12-07)
 
-src/desktop/wallpaper.asm validates a bounded PCF1 source before replacing the
-old image, preserves the mounted filesystem context and expands packed pixels
-to WP_PIXELS=0xF20000..0xF95300 using nearest-neighbor stretch to 800x600.
-This does not overlap Itge's picture clipboard at 0xF00000. WP_XMAP at 0x2E3000
-holds 800 source x offsets, after the reconstructed Russian dictionary.
+src/desktop/wallpaper.asm validates bounded PCF1/PCF2 sources before replacing
+the old image, preserves filesystem context and stretches tagged RGB pixels
+to VID_WALLPAPER with the current logical display size and 4096-byte pitch.
+WP_XMAP at 0x2E3000 holds at most 1024 offsets, after the Russian dictionary.
 
 Settings has Wallpaper...; ordinary PCF files expose Set wallpaper in FloFile.
 The append-only wallpaper_api shared variable dispatches the FloFile action
@@ -519,8 +534,8 @@ active/disk bytes, parent ID and a 16-byte terminated filename. Old settings
 remain compatible. Startup loads the selected source without using timer-based
 busy waits before interrupts are initialized. Missing/bad saved sources use
 the native background. A desktop-color choice disables wallpaper explicitly.
-The desktop cache is invalidated on source/palette changes; the 16-color DAC
-stays stable while wallpaper or windowed drawing editors need it.
+The desktop cache is invalidated on source/palette changes. Presentation uses
+the selected output mode; source wallpaper and editor pixels stay intact.
 
 19. Immutable Russian dictionary storage (2026-12-07)
 
@@ -695,3 +710,34 @@ desktop setting so the user's selected TVOS startup mode is not assumed.
 The additional language-button capture/overlay has priority only in a modal
 context. Ordinary app scrollbar capture keeps its original priority, including
 where the fixed EN/RU rectangle intersects a window footer.
+
+
+22. Display settings extension and reboot transaction (2026-12-09)
+
+src/kernel/display_manager.asm is an independent 16 KiB NASM module adjacent
+to kernel32.asm. It owns View controls, native installer-style dropdowns,
+UI/text limits, staged settings, Keep/Revert countdown and fullscreen Calc grid.
+It is not appended to the full 99-entry kernel API: private services are bound
+through a versioned host table. videoabi.inc defines VDUI and driver entrypoints.
+calendarsys.asm containers place VDUI at image offset 128 MiB. display_load
+also supports flopsys/display.sys on installed 64 MiB volumes. The installer
+copies the pristine extension into that virtual system file.
+
+SETG bytes 160..181 contain VIEW v1, current target and confirmed fallback.
+Apply first resolves existing native unsaved-work questions, then sets phase1
+and reboots. boot16 selects the requested VBE mode and marks phase2. A draggable
+native System question requires Keep within 15 seconds. Revert/timeout restore
+the confirmed fields; an interrupted unconfirmed boot rolls back next startup.
+Existing settings fields and ordinary filesystem sectors retain their layout.
+
+Text viewport columns/rows follow native client metrics; wheel limits use the
+visible height. Paint keeps source dimensions and pans an oversized document
+with native bars rather than cropping its stored pixels. App surfaces, title
+hit areas, file/Help controls, mouse conversion and stacking use DWORD pitch.
+Disks/Calc and ordinary maximized windows follow the current logical bounds.
+
+Host-only Python tests assemble NASM and drive QEMU through its monitor/GDB.
+No Python interpreter or generated Python optimization is needed in the OS.
+The display test runner uses disposable image copies, checks source hashes,
+and removes its own large images on exit. See docs/DISPLAY_VIEW_REQUIREMENTS.txt
+for the approved behavior and validation scope.

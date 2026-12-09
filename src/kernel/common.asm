@@ -53,7 +53,7 @@ wbtn:
     mov dword [wb_c], C_BLACK
 .t: mov esi, [wb_s]
     call strlen
-    shl ecx, 4
+    imul ecx,[VID_GLYPH_W]
     mov eax, [wb_w]
     sub eax, ecx
     shr eax, 1
@@ -61,7 +61,7 @@ wbtn:
     add eax, [cw_x]
     mov [t_x], eax
     mov eax, [wb_h]
-    sub eax, 32
+    sub eax,[VID_GLYPH_H]
     shr eax, 1
     add eax, [wb_y]
     add eax, [cw_y]

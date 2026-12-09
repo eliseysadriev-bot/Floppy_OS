@@ -1,8 +1,8 @@
 ; Native-size retained application viewports. Documents remain owned by apps.
 ; Logical 800x600 coordinates never scale glyphs or alter document pixels.
-AW_BASE equ 0x2000000
-AW_BYTES equ 800*600
-AW_BACK equ AW_BASE+5*AW_BYTES
+AW_BASE equ VID_AW_BASE
+AW_BYTES equ VID_FRAME_BYTES
+AW_BACK equ VID_AW_BACK
 aw_hover db 0
 aw_mode dd 0
 aw_valid dd 0
@@ -80,7 +80,7 @@ aw_enter:
     jc .copy
     push edi
     mov edi, esi
-    mov eax, 0x0F0F0F0F
+    mov eax, VID_INDEX_FLAG|15
     mov ecx, AW_BYTES/4
     rep stosd
     pop edi
@@ -107,6 +107,27 @@ aw_bind_mouse:
     mov eax, [m_y]
     mov [aw_mouse_y], eax
     mov [aw_ctx], dl
+    mov eax,[aw_id]
+    shl eax,4
+    add eax,aw_rect
+    mov ecx,[eax+8]
+    sub ecx,4
+    mov ebx,800
+    cmp ecx,ebx
+    cmovb ecx,ebx
+    mov [VID_DRAW_W],ecx
+    mov ecx,[eax+12]
+    sub ecx,4
+    mov ebx,600
+    cmp ecx,ebx
+    cmovb ecx,ebx
+    mov [VID_DRAW_H],ecx
+    cmp dword [aw_id],3
+    jne .bounds_ready
+    mov dword [VID_DRAW_W],VID_MAX_W
+    mov dword [VID_DRAW_H],VID_MAX_H
+.bounds_ready:
+    call mclip_off
     call aw_map_mouse
     popfd
     ret
@@ -117,12 +138,9 @@ aw_unmap_mouse:
     mov [m_x], eax
     mov eax, [aw_mouse_y]
     mov [m_y], eax
-    mov byte [aw_ctx], 0
-    mov dword [native_client_w], 800
-    mov dword [native_doc_h], 520
-    mov dword [native_doc_dx], 0
-    mov dword [native_doc_rows], 16
-    mov dword [native_file_rows], 14
+    mov byte [aw_ctx],0
+    call VID_ROOT
+    call mclip_off
     popfd
     ret
 
@@ -188,7 +206,7 @@ aw_map_mouse:
     cmp eax, 100
     jl .blank
     add eax, 65
-    add eax, [aw_panx+ebp*4]
+    add eax,[aw_panx+ebp*4]
     jmp .store
 .paint:
     cmp byte [pa_menu], 0
@@ -196,7 +214,7 @@ aw_map_mouse:
     cmp eax, 104
     jl .blank
 .ordinary:
-    add eax, [aw_panx+ebp*4]
+    add eax,[aw_panx+ebp*4]
     call aw_list_subpan
     add ebx, edx
     jmp .store
@@ -217,7 +235,8 @@ aw_mouse_irq:
     xor ebp, ebp
     cmp eax, ebp
     cmovl eax, ebp
-    mov ebp, 799
+    mov ebp,[VID_SW]
+    dec ebp
     cmp eax, ebp
     cmovg eax, ebp
     mov [aw_mouse_x], eax
@@ -225,7 +244,8 @@ aw_mouse_irq:
     xor ebp, ebp
     cmp eax, ebp
     cmovl eax, ebp
-    mov ebp, 599
+    mov ebp,[VID_SH]
+    dec ebp
     cmp eax, ebp
     cmovg eax, ebp
     mov [aw_mouse_y], eax
@@ -253,8 +273,11 @@ aw_suspend:
 
 aw_commit:
     call aw_list_sync
-    call raw_hp_draw
-    mov eax, [aw_id]
+    mov ecx,[aw_id]
+    xor eax,eax
+    xor ebx,ebx
+    call hp_win
+    mov eax,[aw_id]
     call aw_surface
     mov edi, esi
     mov esi, RENDER_CANVAS
@@ -328,8 +351,10 @@ aw_commit:
 aw_mark:
     mov dword [r_x], 0
     mov dword [r_y], 0
-    mov dword [r_w], 800
-    mov dword [r_h], 600
+    mov eax,[VID_DRAW_W]
+    mov [r_w],eax
+    mov eax,[VID_DRAW_H]
+    mov [r_h],eax
     call render_mark
     ret
 
@@ -369,7 +394,7 @@ aw_compose:
     mov [aw_source], esi
     ; Header and menu stay fixed; the larger document view can be scrolled.
     mov eax, esi
-    mov ebx, 800
+    mov ebx, VID_ROW
     mov edi, [aw_geom]
     mov esi, [edi]
     add esi, 2
@@ -389,17 +414,19 @@ aw_compose:
     call aw_list_subpan
     mov eax, edx
     add eax, 80
-    imul eax, 800
+    imul eax, VID_ROW
     add eax, [aw_source]
-    add eax, [aw_panx+ebp*4]
+    mov ebx,[aw_panx+ebp*4]
+    lea eax,[eax+ebx*4]
     mov edx, [aw_vh+ebp*4]
     cmp ebp, 3
     je .paint_body
     cmp ebp, 5
     jne .body_copy
     mov eax, [aw_source]
-    add eax, 80*800+165
-    add eax, [aw_panx+ebp*4]
+    add eax, 80*VID_ROW+165*4
+    mov ebx,[aw_panx+ebp*4]
+    lea eax,[eax+ebx*4]
     add esi, 100
     sub ecx, 100
     cmp ecx, 619
@@ -407,13 +434,13 @@ aw_compose:
     mov ecx, 619
     jmp .body_copy
 .paint_body:
-    add eax, 6*800+104
+    add eax, 6*VID_ROW+104*4
     add esi, 104
     add edi, 6
     sub ecx, 104
     sub edx, 6
 .body_copy:
-    mov ebx, 800
+    mov ebx, VID_ROW
     call frame_copy
     call aw_controls_draw
     call aw_popup_draw
@@ -447,15 +474,15 @@ aw_measure:
 .scan:
     mov eax, ebp
     call aw_surface
-    add esi, 80*800
+    add esi, 80*VID_ROW
     mov ebx, 200
     mov edi, 64
     xor edx, edx
 .row:
     mov ecx, 764
 .pixel:
-    sub ecx, 4
-    cmp dword [esi+ecx], 0x0F0F0F0F
+    dec ecx
+    cmp dword [esi+ecx*4], VID_INDEX_FLAG|15
     jne .found
     test ecx, ecx
     jnz .pixel
@@ -466,7 +493,7 @@ aw_measure:
     cmovb ebx, eax
     lea edi, [edx+9]
 .next:
-    add esi, 800
+    add esi, VID_ROW
     inc edx
     cmp edx, 520
     jb .row
@@ -475,7 +502,7 @@ aw_measure:
     cmp byte [txl_mode], 0
     je .legacy_text
     call tx_total
-    shl eax, 5
+    imul eax,[VID_GLYPH_H]
     lea edi, [eax+6]
     mov edx, [native_doc_h]
     sub edx, 6
@@ -494,7 +521,7 @@ aw_measure:
     shl edi, 5
     add edi, 50
 .bounded:
-    mov eax, 800
+    mov eax,[VID_SW]
     cmp ebx, eax
     cmova ebx, eax
     mov [aw_cw+ebp*4], ebx
@@ -667,7 +694,7 @@ aw_caption:
     mov edi, [aw_geom]
     mov esi, [aw_titles+ebp*4]
     call strlen
-    shl ecx, 4
+    imul ecx,[VID_GLYPH_W]
     mov eax, [edi+8]
     sub eax, ecx
     shr eax, 1
@@ -688,7 +715,7 @@ aw_caption:
     call fill_rect
     mov esi, [aw_titles+ebp*4]
     call strlen
-    shl ecx, 4
+    imul ecx,[VID_GLYPH_W]
     mov eax, [edi+8]
     sub eax, ecx
     shr eax, 1
@@ -705,7 +732,8 @@ aw_min db 0,7,6,8,10,9
 aw_title_xy:
     push ecx
     push edi
-    mov eax, 708
+    mov eax,[VID_SW]
+    sub eax,92
     mov ebx, 8
     cmp byte [aw_ctx], 0
     jne .done
@@ -718,7 +746,8 @@ aw_title_xy:
     mov ebx, [edi+4]
     add ebx, 8
     jmp .done
-.full:mov eax, 708
+.full:mov eax,[VID_SW]
+    sub eax,92
     mov ebx, 8
 .done:pop edi
     pop ecx
@@ -1040,7 +1069,7 @@ aw_mouse_event:
     xor ecx, ecx
     cmp eax, ecx
     cmovl eax, ecx
-    mov ecx, 800
+    mov ecx,[VID_SW]
     sub ecx, [edi+8]
     cmp eax, ecx
     cmovg eax, ecx
@@ -1051,7 +1080,7 @@ aw_mouse_event:
     xor ecx, ecx
     cmp eax, ecx
     cmovl eax, ecx
-    mov ecx, 600
+    mov ecx,[VID_SH]
     sub ecx, [edi+12]
     cmp eax, ecx
     cmovg eax, ecx
@@ -1078,7 +1107,7 @@ aw_mouse_event:
     mov ecx, 480
     cmp eax, ecx
     cmovl eax, ecx
-    mov ecx, 800
+    mov ecx,[VID_SW]
     sub ecx, [edi]
     cmp eax, ecx
     cmovg eax, ecx
@@ -1098,7 +1127,7 @@ aw_mouse_event:
 .minimum_ready:
     cmp eax, ecx
     cmovl eax, ecx
-    mov ecx, 600
+    mov ecx,[VID_SH]
     sub ecx, [edi+4]
     cmp eax, ecx
     cmovg eax, ecx
@@ -1236,6 +1265,30 @@ aw_compact_menus:
     mov dword [r_c], 15
     call fill_rect
     call aw_header_draw
+    push dword [cw_x]
+    push dword [cw_y]
+    mov esi,[aw_geom]
+    mov eax,[esi]
+    add eax,2
+    mov [cw_x],eax
+    mov eax,[esi+4]
+    add eax,2
+    mov [cw_y],eax
+    mov eax,84
+    mov ebx,42
+    call hp_bw
+    sub ecx,8
+    mov edx,34
+    mov esi,s_hp_help
+    xor edi,edi
+    mov eax,ebp
+    cmp al,[hp_on]
+    sete al
+    movzx edi,al
+    mov eax,84
+    call wbtn
+    pop dword [cw_y]
+    pop dword [cw_x]
     popad
     ret
 
@@ -1517,20 +1570,20 @@ aw_load:
     mov eax, [edi+8]
     cmp eax, 480
     jb .done
-    cmp eax, 800
+    cmp eax,[VID_SW]
     ja .done
     add eax, [edi]
     jc .done
-    cmp eax, 800
+    cmp eax,[VID_SW]
     ja .done
     mov eax, [edi+12]
     cmp eax, 320
     jb .done
-    cmp eax, 600
+    cmp eax,[VID_SH]
     ja .done
     add eax, [edi+4]
     jc .done
-    cmp eax, 600
+    cmp eax,[VID_SH]
     ja .done
     add edi, 16
     loop .validate
@@ -1558,7 +1611,7 @@ aw_bound_height:
     jae .done
     mov [edi+12], eax
     add eax, [edi+4]
-    sub eax, 600
+    sub eax,[VID_SH]
     jbe .done
     sub [edi+4], eax
 .done:ret
@@ -1596,7 +1649,14 @@ aw_list_subpan:
     and edx, 31
     add edx, 50
     ret
-.text:and edx, 31
+.text:
+    push eax
+    push ecx
+    mov eax,edx
+    xor edx,edx
+    div dword [VID_GLYPH_H]
+    pop ecx
+    pop eax
 .done:ret
 
 aw_list_bind:
@@ -1605,7 +1665,8 @@ aw_list_bind:
     mov eax, [aw_pany+ebp*4]
     cmp ebp, 2
     jne .files
-    shr eax, 5
+    xor edx,edx
+    div dword [VID_GLYPH_H]
     cmp byte [txl_mode], 0
     jne .long
     mov [t2_top], al
@@ -1637,9 +1698,13 @@ aw_list_sync:
     je .top
     mov eax, [txl_top]
 .top:
-    shl eax, 5
-    mov ecx, [aw_pany+ebp*4]
-    and ecx, 31
+    push eax
+    mov eax,[aw_pany+ebp*4]
+    xor edx,edx
+    div dword [VID_GLYPH_H]
+    mov ecx,edx
+    pop eax
+    imul eax,[VID_GLYPH_H]
     add eax, ecx
     mov [aw_pany+ebp*4], eax
     jmp .done
@@ -1720,3 +1785,48 @@ aw_text_extent:
     cmp ebx, eax
     cmovb ebx, eax
     ret
+
+; Fit the complete rainbow into the compact sidebar, retaining every color.
+aw_palette_copy:
+    pushad
+    mov [aw_scale_record],esi
+    call render_mark
+    xor ebp,ebp
+.row:
+    mov eax,ebp
+    movzx ecx,word [esi+6]
+    imul eax,ecx
+    xor edx,edx
+    div dword [r_h]
+    movzx ecx,word [esi+2]
+    add eax,ecx
+    imul eax,VID_ROW
+    add eax,[aw_source]
+    mov [aw_scale_row],eax
+    mov edi,[r_y]
+    add edi,ebp
+    imul edi,VID_ROW
+    mov eax,[r_x]
+    lea edi,[VID_CANVAS+edi+eax*4]
+    xor ebx,ebx
+.pixel:
+    mov eax,ebx
+    movzx ecx,word [esi+4]
+    imul eax,ecx
+    xor edx,edx
+    div dword [r_w]
+    movzx ecx,word [esi]
+    add eax,ecx
+    mov edx,[aw_scale_row]
+    mov eax,[edx+eax*4]
+    stosd
+    inc ebx
+    cmp ebx,[r_w]
+    jb .pixel
+    inc ebp
+    cmp ebp,[r_h]
+    jb .row
+    popad
+    ret
+aw_scale_record dd 0
+aw_scale_row dd 0

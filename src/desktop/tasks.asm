@@ -68,7 +68,8 @@ tm_draw:
     cmp dword [tm_w], 416
     jae .width_ready
     mov dword [tm_w], 416
-    mov eax, 792
+    mov eax,[VID_SW]
+    sub eax,8
     sub eax, [tm_w]
     cmp [tm_x], eax
     jle .width_ready
@@ -118,7 +119,7 @@ tm_draw:
     call tm_box
     mov esi, s_tm
     call strlen
-    shl ecx, 4
+    imul ecx,[VID_GLYPH_W]
     mov eax, [tm_w]
     sub eax, ecx
     shr eax, 1

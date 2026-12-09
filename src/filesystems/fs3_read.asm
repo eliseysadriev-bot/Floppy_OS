@@ -60,7 +60,7 @@ fs3_file_read:
     jmp .sector
 .found:
     mov eax, [edi + 16]
-    cmp eax, 262143              ; DATA_BUF must have NUL room
+    cmp eax, 4194303              ; DATA_BUF must have NUL room
     ja .fail
     mov [fs3_read_size], eax
     mov [f_size], eax

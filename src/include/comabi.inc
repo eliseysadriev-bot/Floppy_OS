@@ -29,7 +29,7 @@ comx_dialog_draw equ COMX_CODE+0x42
 comx_speaker equ COMX_CODE+0x47
 com_yield equ COM_STATE+0x1C0
 COM_PREVIOUS equ 0x980000
-COM_SURFACE equ 0x990000
+COM_SURFACE equ 0x1F00000
 com_active equ COM_STATE
 com_paused equ COM_STATE+1
 com_open equ COM_CODE+0x10

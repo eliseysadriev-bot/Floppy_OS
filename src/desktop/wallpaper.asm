@@ -1,5 +1,5 @@
 ; FloPaint PCF wallpapers. The expanded desktop is retained outside the image.
-WP_PIXELS equ 0xF20000                 ; through 0xF95300, above Itge picture clipboard
+WP_PIXELS equ VID_WALLPAPER                 ; tagged RGB rows, outside Itge picture clipboard
 WP_XMAP equ 0x2E3000                   ; follows reconstructed Russian dictionary
 
 wp_pick:
@@ -40,65 +40,87 @@ wp_set_named:
     jc .failed
     cmp eax, 16
     jb .failed
-    cmp dword [DATA_BUF], 'PCF1'
+    cmp dword [DATA_BUF],'PCF1'
+    je .format_ok
+    cmp dword [DATA_BUF],'PCF2'
     jne .failed
+    cmp dword [DATA_BUF+12],24
+    jne .failed
+.format_ok:
     mov ebx, [DATA_BUF+4]
     mov ecx, [DATA_BUF+8]
     test ebx, ebx
     jz .failed
-    cmp ebx, 800
+    cmp ebx,1024
     ja .failed
     test ecx, ecx
     jz .failed
-    cmp ecx, 600
+    cmp ecx,768
     ja .failed
-    imul ecx, ebx
+    imul ecx,ebx
+    cmp dword [DATA_BUF],'PCF2'
+    je .rgb_size
     inc ecx
-    shr ecx, 1
-    add ecx, 16
+    shr ecx,1
+    jmp .size_ready
+.rgb_size:
+    imul ecx,3
+.size_ready:
+    add ecx,16
     cmp eax, ecx
     jb .failed
     ; Validate fully before touching the previous wallpaper.
     mov [wp_width], ebx
     mov eax, [DATA_BUF+8]
     mov [wp_height], eax
-    xor ebp, ebp
+    xor ebp,ebp
 .map:
-    mov eax, ebp
+    mov eax,ebp
     mul dword [wp_width]
-    mov ecx, 800
-    div ecx
-    mov [WP_XMAP+ebp*4], eax
+    div dword [VID_SW]
+    mov [WP_XMAP+ebp*4],eax
     inc ebp
-    cmp ebp, 800
+    cmp ebp,[VID_SW]
     jb .map
-    mov edi, WP_PIXELS
-    xor ebp, ebp
+    xor ebp,ebp
 .row:
-    mov eax, ebp
+    mov eax,ebp
     mul dword [wp_height]
-    mov ecx, 600
-    div ecx
-    imul eax, [wp_width]
-    mov esi, eax
-    xor ebx, ebx
+    div dword [VID_SH]
+    imul eax,[wp_width]
+    mov esi,eax
+    imul edi,ebp,VID_ROW
+    add edi,WP_PIXELS
+    xor ebx,ebx
 .pixel:
-    mov eax, [WP_XMAP+ebx*4]
-    add eax, esi
-    mov edx, eax
-    shr eax, 1
-    mov al, [DATA_BUF+16+eax]
-    test dl, 1
+    mov eax,[WP_XMAP+ebx*4]
+    add eax,esi
+    cmp dword [DATA_BUF],'PCF2'
+    je .rgb
+    mov edx,eax
+    shr eax,1
+    movzx eax,byte [DATA_BUF+16+eax]
+    test dl,1
     jnz .low
-    shr al, 4
+    shr eax,4
 .low:
-    and al, 15
-    stosb
+    and eax,15
+    or eax,VID_INDEX_FLAG
+    jmp .store
+.rgb:
+    lea eax,[eax+eax*2]
+    movzx edx,byte [DATA_BUF+18+eax]
+    shl edx,16
+    movzx eax,word [DATA_BUF+16+eax]
+    or eax,edx
+    or eax,VID_RGB_FLAG
+.store:
+    stosd
     inc ebx
-    cmp ebx, 800
+    cmp ebx,[VID_SW]
     jb .pixel
     inc ebp
-    cmp ebp, 600
+    cmp ebp,[VID_SH]
     jb .row
     mov al, [wp_candidate_disk]
     mov [wp_disk], al
@@ -169,9 +191,13 @@ wp_draw:
     cmp byte [wp_active], 1
     jne .done
     mov esi, WP_PIXELS
-    mov edi, RENDER_CANVAS
-    mov ecx, 800*600/4
-    rep movsd
+    mov eax,WP_PIXELS
+    mov ebx,VID_ROW
+    xor esi,esi
+    xor edi,edi
+    mov ecx,[VID_SW]
+    mov edx,[VID_SH]
+    call frame_copy
 .done:
     ret
 

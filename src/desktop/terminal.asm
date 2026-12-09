@@ -1829,7 +1829,7 @@ tr_draw:
     call tr_box
     mov esi, s_trt
     call strlen
-    shl ecx, 4
+    imul ecx,[VID_GLYPH_W]
     mov eax, [tr_w]
     sub eax, ecx
     shr eax, 1

@@ -1,10 +1,30 @@
-%macro RECT 5                       ; x, y, ширина, высота, цвет (в настоящих точках)
+%macro RECT 5                       ; x, y, width, height, color
+%ifidni %3,800
+    push eax
+%elifidni %4,600
+    push eax
+%endif
     mov dword [r_x], %1
     mov dword [r_y], %2
+%ifidni %3,800
+    mov eax,[VID_DRAW_W]
+    mov [r_w],eax
+%else
     mov dword [r_w], %3
+%endif
+%ifidni %4,600
+    mov eax,[VID_DRAW_H]
+    mov [r_h],eax
+%else
     mov dword [r_h], %4
+%endif
     mov dword [r_c], %5
     call fill_rect
+%ifidni %3,800
+    pop eax
+%elifidni %4,600
+    pop eax
+%endif
 %endmacro
 %macro RECTM 5                      ; то же, но любые операнды (числа и [переменные])
     mov eax, %1

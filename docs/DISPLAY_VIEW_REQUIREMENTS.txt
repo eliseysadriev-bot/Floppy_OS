@@ -1,0 +1,49 @@
+Display/View implementation requirements, approved 2026-12-08
+
+Default: 1024x768, 256 colors. Real display modes, not labels alone.
+Enumerate supported adapter modes; show only supported resolutions, up to
+1024x768. The QEMU VBE probe found 320x200, 640x400, 640x480, 800x600 and
+1024x768 with indexed 8-bit and direct 32-bit framebuffer variants.
+The low-end dimensions originally suggested as 320x400 were approximate.
+Settings > View uses the installer's native dropdown appearance for resolution
+and color mode: 2 colors (black/white), 4 colors (native UI palette), 16 colors,
+256 colors, Millions colors. Preserve the existing visual style.
+Apply after reboot, with unsaved-work handling. On the first boot into a changed
+mode, require confirmation within 15 seconds or restore the confirmed mode.
+At 1024x768 there must be more workspace, with unchanged initial glyph size.
+For small physical modes reduce the complete interface rather than clipping it.
+View also has separate text-size and interface/button-size sliders. Text size
+cannot increase past the point where it fits buttons; enlarging the interface
+allows text to grow further. Do not silently crop labels.
+
+FloPaint: remove the color squares and use one rainbow color-selection slider.
+The .pcf format may be extended for 256-color and truecolor drawings; legacy
+.pcf files must remain readable. Preserve original image colors when displayed
+in a restricted color mode. Existing file data must not be silently quantized.
+
+Implementation and validation (2026-12-09):
+- Separate VBE driver in compatibility padding and display_manager.asm module;
+  the 128 KiB kernel and all 99 KAPI slots retain their fixed boundaries.
+- BIOS-enumerated modes, real indexed/24/32-bit output, palette-limited
+  presentation without destructive image conversion.
+- Native installer-style dropdowns; staged reboot, unsaved-work handling,
+  native draggable System Keep/Revert dialog and 15-second rollback.
+- Independent bounded interface/text controls. Text growth is binary stroke
+  dilation, not interpolated scaling. The default glyph is unchanged.
+- 904x668 Paint canvas at 1024x768, PCF2 BGR24 storage, legacy PCF1 read,
+  rainbow picker, RGB undo/redo, and native panning of oversized images.
+- App viewport/text metrics, RGB window caches, title/menu hit routing, native
+  maximized windows, DOS graphics, wallpaper and hibernation updated together.
+
+QEMU checks exercised all five color choices, 320x200 through 1024x768,
+1024x768 UI125/text114, exact RGB PCF2 save/reload, painting after panning,
+window resizing/drag/stack/maximize/restore, unsaved Cancel, DOS close,
+wallpaper stretch, extension loading from a 64 MiB image, and real hibernation.
+The hardware-specific result is for QEMU standard VGA, not every physical GPU.
+Run tools/tests/display_qemu.py for the disposable-image regression suite;
+add --full for hardware/color matrix, reboot rollback and hibernation.
+The historical windows_qemu.py fixtures use the old indexed/grid assumptions;
+the display suite replaces those assumptions for this implementation.
+
+build.bat is unchanged. Normal concatenation produces 128 MiB + 16 KiB.
+Runtime code is NASM; Python only builds/checks it on the development computer.

@@ -439,7 +439,7 @@ ck_draw:
     call ck_box
     mov esi, s_ckt
     call strlen
-    shl ecx, 4
+    imul ecx,[VID_GLYPH_W]
     mov eax, [ck_w]
     sub eax, ecx
     shr eax, 1

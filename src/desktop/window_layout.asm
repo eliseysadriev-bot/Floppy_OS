@@ -74,6 +74,8 @@ aw_table_hit:
     add dx, [esi+10]
     cmp ebx, edx
     jae .skip
+    cmp word [esi+2],364
+    je .palette_point
     movzx edx, word [esi]
     sub dx, [esi+8]
     movsx edx, dx
@@ -90,6 +92,33 @@ aw_table_hit:
     sub dx, [esi+14]
     shr edx, 1
     add ebx, edx
+    pop esi
+    pop edx
+    pop ecx
+    stc
+    ret
+.palette_point:
+    movzx ecx,word [esi+8]
+    sub eax,ecx
+    movzx ecx,word [esi+4]
+    imul eax,ecx
+    xor edx,edx
+    movzx ecx,word [esi+12]
+    div ecx
+    movzx edx,word [esi]
+    add eax,edx
+    push eax
+    movzx ecx,word [esi+10]
+    mov eax,ebx
+    sub eax,ecx
+    movzx ecx,word [esi+6]
+    imul eax,ecx
+    xor edx,edx
+    movzx ecx,word [esi+14]
+    div ecx
+    movzx edx,word [esi+2]
+    lea ebx,[eax+edx]
+    pop eax
     pop esi
     pop edx
     pop ecx
@@ -131,8 +160,13 @@ aw_table_draw:
     mov [r_w], eax
     movzx eax, word [esi+14]
     mov [r_h], eax
-    mov dword [r_c], 0
-    cmp word [esi+6], 24
+    mov dword [r_c],0
+    cmp word [esi+2],364
+    jne .ordinary_control
+    call aw_palette_copy
+    jmp .copied
+.ordinary_control:
+    cmp word [esi+6],24
     je .slider
     call fill_rect
     movzx eax, word [esi+6]
@@ -140,15 +174,14 @@ aw_table_draw:
     shr eax, 1
     add ax, [esi+2]
     add eax, 2
-    imul eax, 800
+    imul eax, VID_ROW
     add eax, [aw_source]
     movzx edx, word [esi+4]
     sub dx, [esi+12]
     shr edx, 1
     add dx, [esi]
-    add eax, edx
-    add eax, 2
-    mov ebx, 800
+    lea eax,[eax+edx*4+8]
+    mov ebx, VID_ROW
     mov ecx, [r_w]
     sub ecx, 4
     mov edx, [r_h]
@@ -161,8 +194,8 @@ aw_table_draw:
     jmp .copied
 .slider:
     mov eax, [aw_source]
-    add eax, 278*800+8
-    mov ebx, 800
+    add eax, 278*VID_ROW+8*4
+    mov ebx, VID_ROW
     mov ecx, 80
     mov edx, 24
     mov esi, [r_x]
@@ -186,11 +219,7 @@ aw_paint_controls:
 %endrep
     dw 8,278,80,24, 8,244,80,24
     dw 4,312,84,44, 4,272,84,36
-%assign N 0
-%rep 16
-    dw 4+(N % 3)*31,364+(N/3)*31,28,28, 4+(N % 4)*22,312+(N/4)*22,20,20
-%assign N N+1
-%endrep
+    dw 6,364,86,184, 6,312,80,80
     dw 4,552,40,40, 4,404,36,36
     dw 48,552,40,40, 44,404,36,36
 aw_itge_controls:
@@ -281,11 +310,11 @@ language_mouse:
     cmp byte [d2_egg], 0
     jne .pass
     mov ecx, [m_x]
-    sub ecx, 640
+    sub ecx,[VID_EN_X]
     cmp ecx, 44
     ja .outside
     mov ecx, [m_y]
-    sub ecx, 508
+    sub ecx,[VID_EN_Y]
     cmp ecx, 36
     ja .outside
     mov cl, 1

@@ -103,21 +103,34 @@ mn_arrow:
     jne .lang
     inc edi
 .lang:
-    mov eax, 640
-    mov ebx, 508
+    mov eax,[VID_EN_X]
+    mov ebx,[VID_EN_Y]
     test edi, edi
     jz .shadow
     add eax, 4
     add ebx, 4
     jmp .drawlang
 .shadow:
-    mov dword [r_x], 644
-    mov dword [r_y], 512
+    mov eax,[VID_EN_X]
+    add eax,4
+    mov [r_x],eax
+    mov eax,[VID_EN_Y]
+    add eax,4
+    mov [r_y],eax
     mov dword [r_w], 44
     mov dword [r_h], 36
     mov dword [r_c], C_BLACK
     call fill_rect
 .drawlang:
+    mov eax,[VID_EN_X]
+    mov ebx,[VID_EN_Y]
+    cmp byte [mn_pr],0x81
+    jne .language_positioned
+    cmp byte [mn_ov],0x81
+    jne .language_positioned
+    add eax,4
+    add ebx,4
+.language_positioned:
     mov ecx, 44
     mov edx, 36
     mov esi, s_kb_en
@@ -226,13 +239,21 @@ mn_find:
     jne .out
     mov eax, [m_x]
     mov ebx, [m_y]
-    cmp eax, 640
+    cmp eax,[VID_EN_X]
     jb .windows
-    cmp eax, 684
+    push ecx
+    mov ecx,[VID_EN_X]
+    add ecx,44
+    cmp eax,ecx
+    pop ecx
     ja .windows
-    cmp ebx, 508
+    cmp ebx,[VID_EN_Y]
     jb .windows
-    cmp ebx, 544
+    push ecx
+    mov ecx,[VID_EN_Y]
+    add ecx,36
+    cmp ebx,ecx
+    pop ecx
     ja .windows
     mov byte [mn_ov], 0x81
     jmp .out

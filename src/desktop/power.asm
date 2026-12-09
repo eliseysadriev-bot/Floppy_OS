@@ -21,8 +21,14 @@ power_ask:
     mov byte [pw_open], 1
     mov byte [pw_selected], PW_SHUTDOWN
     mov byte [pw_down], 0
-    mov dword [pw_x], (800 - PW_WIDTH) / 2
-    mov dword [pw_y], (600 - PW_HEIGHT) / 2
+    mov eax,[VID_SW]
+    sub eax,PW_WIDTH
+    shr eax,1
+    mov [pw_x],eax
+    mov eax,[VID_SH]
+    sub eax,PW_HEIGHT
+    shr eax,1
+    mov [pw_y],eax
     jmp redraw
 
 power_button_draw:
@@ -35,7 +41,8 @@ power_button_draw:
     CRECT 23, 117, 103, 137, C_WHITE, 1, 0, 0, 1
     mov esi, pw_title
     call strlen
-    shl ecx, 3
+    imul ecx,[VID_GLYPH_W]
+    shr ecx,1
     mov eax, 126
     sub eax, ecx
     mov [t_x], eax
@@ -47,7 +54,8 @@ power_button_draw:
     CRECT 24, 118, 106, 140, C_BLACK, 2, 1, 1, 2
     mov esi, pw_title
     call strlen
-    shl ecx, 3
+    imul ecx,[VID_GLYPH_W]
+    shr ecx,1
     mov eax, 130
     sub eax, ecx
     mov [t_x], eax
@@ -66,23 +74,26 @@ power_dialog_backdrop:
     pushad
     xor ebx, ebx
 .row_ram:
-    imul edi, ebx, 800
+    imul edi, ebx, VID_ROW
     add edi, RENDER_CANVAS
     mov eax, ebx
     and eax, 1
-    add edi, eax
-    mov ecx, 400
+    lea edi,[edi+eax*4]
+    mov ecx,[VID_DRAW_W]
+    shr ecx,1
 .darken:
-    mov byte [edi], 0
-    add edi, 2
+    mov dword [edi], VID_INDEX_FLAG
+    add edi, 8
     loop .darken
     inc ebx
-    cmp ebx, 600
+    cmp ebx, [VID_DRAW_H]
     jb .row_ram
     mov dword [r_x], 0
     mov dword [r_y], 0
-    mov dword [r_w], 800
-    mov dword [r_h], 600
+    push dword [VID_SW]
+    pop dword [r_w]
+    push dword [VID_SH]
+    pop dword [r_h]
     call render_mark
     popad
     ret
@@ -101,7 +112,7 @@ power_dialog_backdrop:
     mov ax, 0x0F01
     out dx, ax
     mov edi, VGA
-    mov ebx, 600
+    mov ebx, [VID_DRAW_H]
     mov ah, 0xAA
     mov al, 8
 .row:

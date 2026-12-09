@@ -402,8 +402,8 @@ bo_center:
     mov dword [r_c], C_BLACK
 bo_c2:
     call strlen
-    shl ecx, 4
-    mov eax, 800
+    imul ecx,[VID_GLYPH_W]
+    mov eax, [VID_DRAW_W]
     sub eax, ecx
     shr eax, 1
     mov [t_x], eax
@@ -463,7 +463,7 @@ bo_btn:
     call fill_rect
     mov esi, [bb_s]
     call strlen
-    shl ecx, 4
+    imul ecx,[VID_GLYPH_W]
     mov eax, [bb_w]
     sub eax, ecx
     shr eax, 1
@@ -487,7 +487,8 @@ bo_cxt:
     mov [t_y], ebx
     push eax
     call strlen
-    shl ecx, 3
+    imul ecx,[VID_GLYPH_W]
+    shr ecx,1
     pop eax
     sub eax, ecx
     mov [t_x], eax
@@ -588,7 +589,7 @@ boil_draw:
     jne .dw
     mov esi, s_miss
 .dw:call strlen
-    shl ecx, 4
+    imul ecx,[VID_GLYPH_W]
     mov eax, 102
     sub eax, ecx
     shr eax, 1

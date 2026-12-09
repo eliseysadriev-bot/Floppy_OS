@@ -15,9 +15,7 @@ start:
     mov cx, KSEC / 64           ; читаем ядро с диска в 0x10000 кусками по 64 сектора
 .rk:push cx
     mov si, dap
-    mov ah, 0x42
-    mov dl, [bdrv]
-    int 0x13
+    call read_boot
     pop cx
     jc fail
     add dword [dap + 8], 64
@@ -25,39 +23,25 @@ start:
     loop .rk
     call 0x2F40:0x0000          ; меню загрузки (лежит в конце ядра): Floppy или DOS
     mov si, dap2                ; читаем модуль FloCalc.sys в 0x30000
-    mov ah, 0x42
-    mov dl, [bdrv]
-    int 0x13
+    call read_boot
     jc fail
     mov si, dap3                ; читаем модуль FloText.sys в 0x34000
-    mov ah, 0x42
-    mov dl, [bdrv]
-    int 0x13
+    call read_boot
     jc fail
     mov si, dap4                ; читаем модуль FloPaint.sys в 0x38000
-    mov ah, 0x42
-    mov dl, [bdrv]
-    int 0x13
+    call read_boot
     jc fail
     mov si, dap5                ; читаем модуль FloFile.sys в 0x42000
-    mov ah, 0x42
-    mov dl, [bdrv]
-    int 0x13
+    call read_boot
     jc fail
     mov si, dap6                ; читаем модуль Boil.sys в 0x3C000
-    mov ah, 0x42
-    mov dl, [bdrv]
-    int 0x13
+    call read_boot
     jc fail
     mov si, dap7                ; FloItge.sys: 64 сектора в 0x48000
-    mov ah, 0x42
-    mov dl, [bdrv]
-    int 0x13
+    call read_boot
     jc fail
     mov si, dap8                ; FloCalendar.sys: 16 секторов в 0x50000
-    mov ah, 0x42
-    mov dl, [bdrv]
-    int 0x13
+    call read_boot
     jc fail
     mov ax, 0x8800             ; contiguous extended memory, in KiB
     int 0x15
@@ -88,7 +72,6 @@ start:
     mov ax, 0x1130              ; где в памяти лежит шрифт 8x16 (пока BIOS ещё работает)
     mov bh, 6
     int 0x10
-    movzx eax, word [es:0]      ; (es здесь уже указывает на шрифт, адрес берём ниже)
     xor eax, eax
     mov ax, es
     shl eax, 4
@@ -97,8 +80,19 @@ start:
     xor cx, cx
     mov es, cx
     mov [0x500], eax            ; адрес шрифта для ядра
-    mov ax, 0x6A                ; графика 800x600, 16 цветов
-    int 0x10
+    mov si, video_dap
+    call read_boot
+    jc fail
+    push ds
+    mov ax,0x7340
+    mov ds,ax
+    xor si,si
+    mov di,VIDEO_BOOT_ADDR
+    mov cx,VIDEO_BOOT_SECTORS*256
+    rep movsw
+    pop ds
+    mov dl,[bdrv]
+    call 0:VIDEO_BOOT_ADDR
     in al, 0x92                 ; открыть адреса выше 1 МБ (A20)
     or al, 2
     out 0x92, al
@@ -108,6 +102,11 @@ start:
     or al, 1
     mov cr0, eax
     jmp 0x08:pm
+read_boot:
+    mov ah,0x42
+    mov dl,[bdrv]
+    int 0x13
+    ret
 fail:
     mov ax, 0x0E21
     int 0x10
@@ -118,10 +117,12 @@ pm:
     mov ax, 0x10
     mov ds, ax
     mov es, ax
-    mov fs, ax
-    mov gs, ax
     mov ss, ax
     mov esp, 0x90000
+    mov esi,0x70000
+    mov edi,0x940000
+    mov ecx,29*512/4
+    rep movsd
     jmp 0x10000
 
 bits 16
@@ -158,7 +159,10 @@ dap8    db 16, 0
         dw 16
         dw 0x0000, 0x5000
         dq 437
-align 8
+video_dap db 16,0
+    dw 29
+    dw 0,0x7000
+    dq 483
 gdt     dq 0
         dq 0x00CF9A000000FFFF   ; 0x08: код, 4 ГБ
         dq 0x00CF92000000FFFF   ; 0x10: данные, 4 ГБ

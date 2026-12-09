@@ -60,6 +60,10 @@ st_save:
     rep movsd
     pop edi
     call aw_save
+    cmp byte [display_loaded],0
+    je .without_display_save
+    call VIDUI_SAVE
+.without_display_save:
     mov eax, ST_SECT
     mov dl, [sys_dsk]
     mov ebx, IST_DIR
@@ -168,14 +172,34 @@ st_load:
     ret
 
 st_open:
-    mov dl, 2
+    mov eax,[st_x]
+    add eax,[st_w]
+    cmp eax,[VID_EN_X]
+    jbe .positioned
+    mov eax,[st_y]
+    add eax,[st_h]
+    cmp eax,[VID_EN_Y]
+    jbe .positioned
+    mov eax,[VID_EN_Y]
+    sub eax,[st_h]
+    sub eax,8
+    xor edx,edx
+    cmp eax,edx
+    cmovl eax,edx
+    mov [st_y],eax
+.positioned:
+    mov dl,2
     call fz_top
     mov byte [d2_st], 1
     mov byte [st_menu], 0
     jmp redraw
 
 st_exit:
-    mov byte [st_menu], 0
+    cmp byte [display_loaded],0
+    je .closed
+    call VIDUI_ABORT
+.closed:
+    mov byte [st_menu],0
     mov byte [d2_st], 0
     jmp redraw
 
@@ -367,6 +391,28 @@ st_draw:
     jne .v2
     inc edi
 .v2:call wbtn
+    cmp byte [display_loaded],0
+    je .without_view
+    mov eax,456
+    mov ecx,88
+    mov esi,s_view_tab
+    cmp byte [ui_ru],0
+    je .view_tab_label
+    mov esi,s_view_tab_ru
+.view_tab_label:
+    xor edi,edi
+    cmp byte [st_sec],3
+    jne .view_tab
+    inc edi
+.view_tab:
+    call wbtn
+    cmp byte [st_sec],3
+    jne .without_view
+    call VIDUI_DRAW
+    call st_menudraw
+    popad
+    ret
+.without_view:
     cmp byte [st_sec], 2
     je .rg
     cmp byte [st_sec], 0
@@ -489,7 +535,7 @@ st_draw:
     call tz_fmt
     mov esi, tz_buf
     call strlen
-    shl ecx, 4
+    imul ecx,[VID_GLYPH_W]
     mov eax, 128
     sub eax, ecx
     shr eax, 1
@@ -755,11 +801,24 @@ st_hit:
     cmp esi, 328
     jb .in
     cmp esi, 448
+    jbe .tb
+    cmp byte [display_loaded],0
+    je .in
+    mov bl,4
+    cmp esi,456
+    jb .in
+    cmp esi,544
     ja .in
 .tb:mov [st_sub], bl
     mov al, 255
     jmp .y
-.rw:cmp byte [st_sec], 1
+.rw:
+    cmp byte [st_sec],3
+    jne .old_rows
+    call VIDUI_HIT
+    jmp .y
+.old_rows:
+    cmp byte [st_sec], 1
     je .tmr
     ja .rgr
     mov eax, edi
@@ -895,6 +954,18 @@ st_hit:
 
 ; Нажали мышью в окне Settings: al - что
 st_press:
+    cmp al,255
+    jne .old_press
+    cmp byte [st_sub],4
+    jne .view_action
+    mov byte [st_sec],3
+    jmp redraw
+.view_action:
+    cmp byte [st_sec],3
+    jne .old_press
+    call VIDUI_PRESS
+    ret
+.old_press:
     cmp al, 255
     jne .not_wallpaper
     cmp byte [st_sub], 40
@@ -959,8 +1030,7 @@ st_press:
     pop eax
 .f2:cmp al, 245
     jne .a
-    mov byte [d2_st], 0
-    jmp redraw
+    jmp st_exit
 .a: cmp al, 246
     jne .b
     mov bl, 1
@@ -1236,7 +1306,8 @@ draw_settings_btn:
     CRECT 23, 85, 103, 105, C_WHITE, 1, 0, 0, 1
     mov esi, s_settings                 ; надпись по центру кнопки
     call strlen
-    shl ecx, 3
+    imul ecx,[VID_GLYPH_W]
+    shr ecx,1
     mov eax, 126
     sub eax, ecx
     mov [t_x], eax
@@ -1247,7 +1318,8 @@ draw_settings_btn:
 .p: CRECT 24, 86, 106, 108, C_BLACK, 2, 1, 1, 2
     mov esi, s_settings
     call strlen
-    shl ecx, 3
+    imul ecx,[VID_GLYPH_W]
+    shr ecx,1
     mov eax, 130
     sub eax, ecx
     mov [t_x], eax
@@ -1451,8 +1523,16 @@ draw_clock:
     add ax, '00'
     mov [clk_s + 3], al
     mov [clk_s + 4], ah
-    RECT 668, 20, 96, 36, C_WHITE
-    mov dword [t_x], 676
+    mov eax,[VID_CLOCK_X]
+    mov [r_x],eax
+    mov dword [r_y],20
+    mov dword [r_w],96
+    mov dword [r_h],36
+    mov dword [r_c],C_WHITE
+    call fill_rect
+    mov eax,[VID_CLOCK_X]
+    add eax,8
+    mov [t_x],eax
     mov dword [t_y], 22
     mov dword [r_c], C_BLACK
     mov esi, clk_s
@@ -1498,12 +1578,14 @@ clock_covered:
     jne .y
     cmp byte [d2_main], 0
     je .n
-    cmp dword [mx0], 768
+    mov eax,[VID_SW]
+    sub eax,32
+    cmp [mx0],eax
     jge .n
     mov eax, [mx0]
     add eax, [mw]
     add eax, 4
-    cmp eax, 668
+    cmp eax,[VID_CLOCK_X]
     jle .n
     cmp dword [my0], 56
     jge .n
@@ -1558,7 +1640,7 @@ cu_theme    db 0
 clk_on      db 1
 st_x        dd 128                      ; x, y, w, h подряд: swap_ctx таскает окно
 st_y        dd 100
-st_w        dd 480
+st_w        dd 584
 st_h        dd 456
 st_sbo      dd 0
 cu_scale    dd 2                        ; 1..4 точек на пиксель курсора (2 - обычный)

@@ -158,7 +158,7 @@ sys_modal_center:
     mov ebp, eax
     mov edi, edx
     call strlen
-    shl ecx, 4
+    imul ecx,[VID_GLYPH_W]
     sub edi, ecx
     sar edi, 1
     add edi, ebp

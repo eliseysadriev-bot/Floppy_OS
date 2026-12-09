@@ -51,7 +51,15 @@ bs_draw:
     pushad
     mov dword [r_fn], 0
     mov dword [cw_x], 0
-    mov dword [cw_y], 0
+    mov dword [cw_y],0
+    mov eax,[VID_SW]
+    sub eax,384
+    shr eax,1
+    mov [bs_x],eax
+    mov eax,[VID_SH]
+    sub eax,176
+    shr eax,1
+    mov [bs_y],eax
     RECT 0, 0, 800, 600, 3
     xor ebx, ebx
 .stripe:
@@ -59,42 +67,58 @@ bs_draw:
     mov [r_x], eax
     mov dword [r_y], 0
     mov dword [r_w], 2
-    mov dword [r_h], 600
+    mov eax,[VID_DRAW_H]
+    mov [r_h],eax
     mov dword [r_c], 4
     call fill_rect
     inc ebx
-    cmp ebx, 200
+    mov eax,[VID_DRAW_W]
+    shr eax,2
+    cmp ebx,eax
     jb .stripe
-    RECT 214, 218, 384, 176, C_BLACK
-    RECT 208, 212, 384, 176, C_BLACK
-    RECT 210, 214, 380, 172, C_WHITE
-    RECT 210, 252, 380, 2, C_BLACK
-    mov dword [t_x], 352
-    mov dword [t_y], 218
+    MODRECT bs_x,bs_y,6,6,384,176, C_BLACK
+    MODRECT bs_x,bs_y,0,0,384,176, C_BLACK
+    MODRECT bs_x,bs_y,2,2,380,172, C_WHITE
+    MODRECT bs_x,bs_y,2,40,380,2, C_BLACK
+    mov eax,[bs_x]
+    add eax,144
+    mov [t_x],eax
+    mov eax,[bs_y]
+    add eax,6
+    mov [t_y],eax
     mov dword [r_c], C_BLACK
     mov esi, bs_title
     call draw_big
-    mov dword [t_x], 232
-    mov dword [t_y], 270
+    mov eax,[bs_x]
+    add eax,24
+    mov [t_x],eax
+    mov eax,[bs_y]
+    add eax,58
+    mov [t_y],eax
     mov dword [r_c], C_BLACK
     mov esi, bs_loading_text
     call draw_big
-    RECT 232, 320, 336, 36, C_BLACK
-    RECT 234, 322, 332, 32, C_WHITE
+    MODRECT bs_x,bs_y,24,108,336,36, C_BLACK
+    MODRECT bs_x,bs_y,26,110,332,32, C_WHITE
     call bs_bar_draw
     popad
     jmp frame_end
 
 bs_bar_draw:
     pushad
-    RECT 236, 324, BS_BAR_WIDTH, 28, C_WHITE
+    MODRECT bs_x,bs_y,28,112,BS_BAR_WIDTH,28, C_WHITE
     mov eax, [bs_phase]
     test eax, eax
     jz .done
-    mov dword [r_x], 236
-    mov dword [r_y], 324
-    mov [r_w], eax
-    mov dword [r_h], 28
+    mov eax,[bs_x]
+    add eax,28
+    mov [r_x],eax
+    mov eax,[bs_y]
+    add eax,112
+    mov [r_y],eax
+    mov eax,[bs_phase]
+    mov [r_w],eax
+    mov dword [r_h],28
     mov dword [r_c], C_BLUE
     call fill_rect
 .done:
@@ -225,8 +249,8 @@ bs_shutdown:
 
     mov esi, bs_stop_text
     call strlen
-    shl ecx, 4                           ; native draw_big font = 16 px/char
-    mov eax, 800
+    imul ecx,[VID_GLYPH_W]                           ; native draw_big font = 16 px/char
+    mov eax, [VID_DRAW_W]
     sub eax, ecx
     shr eax, 1
     mov [t_x], eax
@@ -263,3 +287,6 @@ bs_t0 dd 0
 bs_title db 'system',0
 bs_loading_text db 'loading...',0
 bs_stop_text db 'Shutting down...',0
+
+bs_x dd 208
+bs_y dd 212

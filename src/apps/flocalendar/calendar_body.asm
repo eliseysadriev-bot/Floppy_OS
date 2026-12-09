@@ -193,7 +193,7 @@ cal_draw:
     call cal_box
     mov esi, s_cal_t
     call strlen
-    shl ecx, 4
+    imul ecx,[VID_GLYPH_W]
     mov eax, [cal_w]
     sub eax, ecx
     shr eax, 1

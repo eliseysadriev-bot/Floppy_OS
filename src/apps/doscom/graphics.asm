@@ -437,16 +437,18 @@ c_graphics_draw:
     lea edi, [COM_PREVIOUS+eax]
     mov ecx, 80
     rep movsd
-    imul eax, ebp, 13
-    add eax, 4
+    mov eax,ebp
+    imul eax,[native_doc_h]
+    add eax,199
     xor edx, edx
-    mov ecx, 5
+    mov ecx,200
     div ecx
     mov [g_cache_y], eax
-    imul edi, eax, 800
+    imul edi,eax,VID_MAX_W
     add edi, COM_SURFACE
-    imul eax, ebp, 13
-    add eax, 17
+    lea eax,[ebp+1]
+    imul eax,[native_doc_h]
+    add eax,199
     xor edx, edx
     div ecx
     sub eax, [g_cache_y]
@@ -454,30 +456,33 @@ c_graphics_draw:
     imul esi, ebp, 320
     add esi, COM_VRAM
     xor ebx, ebx
-    mov ecx, 800
+    mov ecx,[VID_SW]
 .pixel:
     movzx eax, byte [esi]
     mov al, [COM_MAP+eax]
     stosb
     add ebx, 320
-    cmp ebx, 800
+    cmp ebx,[VID_SW]
     jb .same
-    sub ebx, 800
+    sub ebx,[VID_SW]
     inc esi
 .same:
     loop .pixel
     mov edx, [g_cache_h]
     dec edx
 .duplicate:
-    lea esi, [edi-800]
-    mov ecx, 200
-    rep movsd
+    mov esi,edi
+    sub esi,[VID_SW]
+    add edi,VID_MAX_W
+    sub edi,[VID_SW]
+    mov ecx,[VID_SW]
+    rep movsb
     dec edx
     jnz .duplicate
     cmp byte [g_force], 0
     jne .next
     mov edi, [g_cache_y]
-    imul eax, edi, 800
+    imul eax,edi,VID_MAX_W
     add eax, COM_SURFACE
     add edi, 80
     mov edx, [g_cache_h]
@@ -491,7 +496,7 @@ c_graphics_draw:
     je .done
     mov eax, COM_SURFACE
     mov edi, 80
-    mov edx, 520
+    mov edx,[native_doc_h]
     call .copy
 .done:
     mov byte [g_force], 0
@@ -499,8 +504,8 @@ c_graphics_draw:
     popad
     ret
 .copy:
-    mov ebx, 800
-    mov ecx, 800
+    mov ebx,VID_MAX_W
+    mov ecx,[VID_SW]
     xor esi, esi
     call frame_copy
     jc .copied
@@ -511,7 +516,7 @@ c_graphics_draw:
     mov dword [r_h], 1
 .legacyrow:
     mov dword [r_x], 0
-    mov ecx, 800
+    mov ecx,[VID_SW]
 .legacypixel:
     movzx eax, byte [esi]
     inc esi

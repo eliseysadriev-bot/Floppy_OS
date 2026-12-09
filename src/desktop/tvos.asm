@@ -213,12 +213,12 @@ tv_scroll_pixels:
     push eax
     pushad
     imul eax, TV_H
-    imul esi, eax, 800
-    mov edi, RENDER_CANVAS + TV_Y * 800
+    imul esi, eax, VID_ROW
+    mov edi, RENDER_CANVAS + TV_Y * VID_ROW
     add esi, edi
     mov ecx, TV_ROWS * TV_H
     sub ecx, eax
-    imul ecx, 800
+    imul ecx, VID_ROW
     rep movsb
     mov dword [r_x], 0
     mov dword [r_y], TV_Y

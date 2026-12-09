@@ -830,7 +830,7 @@ f12_read:
     push edi
     call f12_open
     jc .bad
-    cmp eax, 262143
+    cmp eax, 4194303
     ja .bad
     mov [f12_size], eax
     mov edi, DATA_BUF

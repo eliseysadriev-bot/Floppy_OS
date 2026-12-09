@@ -661,4 +661,8 @@ x_speaker:
     popad
     ret
 
+times 0xC00-($-$$) db 0
+%include "src/video/driver32.inc"
+times VIDEO_BOOT_OFF-($-$$) db 0
+%include "src/video/boot16.inc"
 times (29*512-4096)-($-$$) db 0
