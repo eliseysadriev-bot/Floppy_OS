@@ -1139,6 +1139,11 @@ sync_editor_palette:
     or al, [d2_itge]
     or al, [wp_active]
     push eax
+    cmp byte [display_loaded],0
+    je .wallpaper_palette_ready
+    call VIDUI_WALLSTATE
+    or byte [esp],al
+.wallpaper_palette_ready:
     mov eax, 3
     call aw_layer_visible
     jc .windowed_palette

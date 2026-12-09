@@ -852,3 +852,36 @@ to tr_press. Disks keep the existing modal route. tr_title_draw uses the same ca
 as Clock. Held hover updates repaint only the title button,
 matching Clock, and release outside cancels instead of closing immediately.
 _terminal_close_case.py checks retained background pixels and both release paths.
+
+2026-12-09: Wallpaper palette/rainbow and visible stripe contrast.
+Wallpaper uses one rainbow control, following the user's final choice. The
+black four-pixel track and 10x24 white-inset handle are the same geometry as
+FloPaint's size slider (vu_slider_handle). A framed color preview above the
+track follows FloPaint's color-strip frame. Mouse capture and the hand pointer
+cover the whole drag; only a changed selected color invalidates the desktop.
+
+The indexed control exposes 2/4/16/256 entries according to VID_COLORS. Low
+modes snap to their visible bands. The 256-entry order includes every DAC index,
+with grays first and chromatic entries ordered by hue. Truecolor interpolates
+the FloPaint grayscale/hue path and stores exact tagged 24-bit RGB. One hue
+strip is a subset of RGB space; there are no saturation/brightness controls.
+
+WPA2 at SETG+192 stores style at +196 and tagged RGB at +200; WPA1 five-stop
+settings are migrated on load. The custom WALL image descriptor, VIEW and
+native window preferences keep their original offsets. Custom PCF pixels are
+not recolored by the background control. A cold boot retains all RGB bits.
+
+VIDUI_WALLSTATE at private entry +0x56 reports when wallpaper colors require
+the editors' complete native palette. sync_editor_palette uses this flag with
+the existing app/image flags; the shared KAPI jump table is unchanged.
+Theme/DAC indices 1 and 3 can resolve to identical blue, which caused the old
+stripe overlay to erase visible contrast. Built-in stripes now resolve the
+chosen RGB and a contrasting shade, checking equality after mode quantization.
+Both bands repaint only the surround beyond the native desktop frame. No frame
+border/shadow is overwritten. Contrast is independent of active editor themes.
+
+_wallpaper_color_case.py covers all five display modes, reachable indexed
+entries, snapped/captured pointer input, physical screenshot stripe pairs and
+RGB persistence. _wallpaper_rgb_migration_case.py reproduces the saved blue
+WPA1 preset and checks exact RGB after a cold reboot. The custom-PCF check also
+changes built-in color state and verifies the image source stays intact.

@@ -35,7 +35,7 @@ try:
     shutil.copytree(root/'tools/tests',stage/'tools/tests',ignore=shutil.ignore_patterns('__pycache__'))
     for n in images:shutil.copyfile(root/n,stage/n)
     subprocess.run([sys.executable,'tools/tests/build_stage_display.py'],cwd=stage,env=env,check=True)
-    for name in ['_paint_rgb_case','_display_apps_case','_display_windows_case','_view_controls_case','_save_cursor_case','_system_outline_case','_view_tabs_case','_wallpaper_settings_case','_wallpaper_background_case','_settings_geometry_case','_calc_max_drag_case','_terminal_close_case','_view_confirm_case','_picker_snap_case','_palette_cache_case','_picker_modes_case','_display_native_case','_display_itge_pcf_case','_display_text_case','_display_setup_case','_display_com_case','_display_wallpaper_case']:
+    for name in ['_paint_rgb_case','_display_apps_case','_display_windows_case','_view_controls_case','_save_cursor_case','_system_outline_case','_view_tabs_case','_wallpaper_settings_case','_wallpaper_background_case','_wallpaper_color_case','_settings_geometry_case','_calc_max_drag_case','_terminal_close_case','_view_confirm_case','_picker_snap_case','_palette_cache_case','_picker_modes_case','_display_native_case','_display_itge_pcf_case','_display_text_case','_display_setup_case','_display_com_case','_display_wallpaper_case']:
         run(name)
     run('_display_paint_view_case',view=[800,600,4,100,100])
     run('_display_paint_view_case',view=[1024,768,4,125,114])

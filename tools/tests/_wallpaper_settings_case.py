@@ -14,8 +14,8 @@ try:
         assert readstate('wp_active',1)==0
     move(x+80,y+210);down();move(x+580,y+245);up()
     assert readstate('wu_style',1)==0,'Outside release activated preset'
-    move(x+80,y+310);down();move(x+570,y+340);assert readstate('cu_kind',1)==1;up()
-    assert readstate('wu_color',1)==4
+    move(x+80,y+340);down();move(x+570,y+340);assert readstate('cu_kind',1)==1;up()
+    assert readstate('wu_color')>>24==1
     d=Debug();cfg=d.read(0x400000,1);d.call('st_save');d.put('ui_ru',1,1);d.call('redraw');d.resume();shot('wallpaper-settings-ru')
     # The five tabs, and one-click return from an open View dropdown.
     for ru in [0,1]:
@@ -27,8 +27,8 @@ try:
             assert readstate('vu_drop',1)==0
     click(x+480,y+106);click(x+80,y+371)
     assert readstate('d2_dlg',1)==2 and readstate('dl_app',1)==4
-    d=Debug();d.put('d2_dlg',0,1);d.put('d2_st',0,1);d.put('wu_style',1,1);d.put('wu_color',4,1);d.put('render_desktop_valid',0,1);d.call('redraw');d.resume();shot('wallpaper-shapes')
-    d=Debug();d.put('wu_style',2,1);d.put('wu_color',1,1);d.put('render_desktop_valid',0,1);d.call('redraw');d.resume();shot('wallpaper-logo')
+    d=Debug();d.put('d2_dlg',0,1);d.put('d2_st',0,1);d.put('wu_style',1,1);d.put('wu_color',0x0140cfcf);d.put('render_desktop_valid',0,1);d.call('redraw');d.resume();shot('wallpaper-shapes')
+    d=Debug();d.put('wu_style',2,1);d.put('wu_color',0x01ffffff);d.put('render_desktop_valid',0,1);d.call('redraw');d.resume();shot('wallpaper-logo')
     print('PASS desktop menu, EN/RU tabs, preset release/cancel, captured snapped slider, image dialog and native logo wallpaper',flush=True)
 finally:
     if q.poll() is None:cmd('quit')

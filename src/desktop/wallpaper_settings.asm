@@ -2,28 +2,54 @@
 ; SETG+192 is independent of the legacy WALL image descriptor and VIEW.
 wu_init:
     pushad
-    cmp dword [ebx+192],'WPA1'
-    jne .done
     cmp byte [ebx+196],2
     ja .done
-    cmp byte [ebx+197],4
+    cmp dword [ebx+192],'WPA2'
+    jne .legacy
+    mov eax,[ebx+200]
+    mov edx,eax
+    shr edx,24
+    cmp edx,1
+    jne .done
+    jmp .load
+.legacy:
+    cmp dword [ebx+192],'WPA1'
+    jne .done
+    movzx eax,byte [ebx+197]
+    cmp eax,4
     ja .done
+    mov eax,[wu_legacy+eax*4]
+    call VID_COLOR
+    or eax,VID_RGB_FLAG
+.load:
+    mov [wu_color],eax
     mov al,[ebx+196]
     mov [wu_style],al
-    mov al,[ebx+197]
-    mov [wu_color],al
     mov byte [wu_configured],1
 .done:
     popad
     ret
 wu_save:
     pushad
-    mov dword [edi+192],'WPA1'
+    mov dword [edi+192],'WPA2'
     mov al,[wu_style]
     mov [edi+196],al
-    mov al,[wu_color]
-    mov [edi+197],al
+    mov eax,[wu_color]
+    mov [edi+200],eax
     popad
+    ret
+
+; The wallpaper picker needs the same sixteen native colors as the editors.
+wu_palette_needed:
+    movzx eax,byte [wu_configured]
+    VUPTR edx,112
+    cmp byte [edx],0
+    je .done
+    VUPTR edx,20
+    cmp byte [edx],4
+    jne .done
+    mov eax,1
+.done:
     ret
 
 ; Five tabs fit the original 584-pixel window. No smaller font.
@@ -116,7 +142,7 @@ wu_draw:
     VUCALL 28
     call wu_slider
     mov eax,16
-    mov ebx,354
+    mov ebx,364
     mov ecx,256
     mov edx,36
     mov esi,wu_browse
@@ -157,30 +183,44 @@ wu_button:
 
 wu_slider:
     pushad
-    ; Same 4-pixel track and 10x24 handle as FloPaint / View.
+    call wu_picker_sync
+    ; Rainbow preview uses FloPaint's black frame and two-pixel inset.
     mov eax,24
-    mov ebx,310
-    mov ecx,500
-    mov edx,4
+    mov ebx,292
+    mov ecx,504
+    mov edx,24
     mov dword [r_c],C_BLACK
     VUCALL 24
     xor ebp,ebp
 .band:
-    mov eax,[wu_palette+ebp*4]
+    mov eax,ebp
+    call wu_picker_color
     mov [r_c],eax
-    imul eax,ebp,100
-    add eax,24
-    mov ebx,310
-    mov ecx,100
-    mov edx,4
+    lea eax,[ebp+26]
+    mov ebx,294
+    mov ecx,1
+    mov edx,20
     VUCALL 24
     inc ebp
-    cmp ebp,5
+    cmp ebp,500
     jb .band
-    movzx eax,byte [wu_color]
-    imul eax,100
-    add eax,69
-    mov ebx,300
+    ; Exact FloPaint size-slider geometry: four-pixel track, 10x24 handle.
+    mov eax,26
+    mov ebx,338
+    mov ecx,500
+    mov edx,4
+    mov dword [r_c],C_BLACK
+    VUCALL 24
+    mov eax,[wu_pick_pos]
+    sub eax,5
+    xor edx,edx
+    cmp eax,edx
+    cmovl eax,edx
+    mov edx,490
+    cmp eax,edx
+    cmovg eax,edx
+    add eax,26
+    mov ebx,328
     call vu_slider_handle
     popad
     ret
@@ -205,9 +245,9 @@ wu_hit:
     add eax,80
     jmp .sub
 .slider:
-    cmp edi,300
+    cmp edi,292
     jb .done
-    cmp edi,324
+    cmp edi,352
     jae .browse
     cmp esi,24
     jb .done
@@ -216,9 +256,9 @@ wu_hit:
     mov al,83
     jmp .sub
 .browse:
-    cmp edi,354
+    cmp edi,364
     jb .done
-    cmp edi,390
+    cmp edi,400
     jae .done
     cmp esi,16
     jb .done
@@ -438,10 +478,14 @@ wu_mouse:
     ja .draw
     sub al,80
     mov [wu_style],al
-    mov byte [wu_color],3
+    mov dword [wu_color],0x012828FF
+    cmp al,2
+    jne .not_logo_color
+    mov dword [wu_color],0x01FFFFFF
+.not_logo_color:
     cmp al,1
     jne .preset_color
-    mov byte [wu_color],4
+    mov dword [wu_color],0x0140CFCF
 .preset_color:
     mov byte [wu_configured],1
     VUPTR edx,180
@@ -470,19 +514,19 @@ wu_mouse:
     mov eax,[m_x]
     VUPTR edx,0
     sub eax,[edx]
-    sub eax,24
+    sub eax,26
     xor ecx,ecx
     cmp eax,ecx
     cmovl eax,ecx
-    mov ecx,503
+    mov ecx,499
     cmp eax,ecx
     cmovg eax,ecx
-    xor edx,edx
-    mov ecx,101
-    div ecx
-    cmp al,[wu_color]
+    call wu_picker_color
+    call VID_COLOR
+    or eax,VID_RGB_FLAG
+    cmp eax,[wu_color]
     je .drag_done
-    mov [wu_color],al
+    mov [wu_color],eax
     mov byte [wu_configured],1
     VUPTR edx,184
     mov byte [edx],0
@@ -527,12 +571,64 @@ wu_background:
     cmp byte [eax],1
     je .done
     pushad
-    movzx eax,byte [wu_color]
-    mov eax,[wu_palette+eax*4]
+    mov eax,[wu_color]
+    call VID_COLOR
+    or eax,VID_RGB_FLAG
     mov [wu_ink],eax
     cmp byte [wu_style],0
     jne .picture
-    ; Recolor only the stripe surround; preserve the white work area/frame.
+    ; Resolve BOTH bands independently of themed DAC entries 1 and 3.
+    and eax,0xFFFFFF
+    mov edx,eax
+    shr edx,1
+    and edx,0x7F7F7F
+    mov ecx,eax
+    shr ecx,16
+    imul ecx,77
+    mov ebx,eax
+    shr ebx,8
+    and ebx,255
+    imul ebx,150
+    add ecx,ebx
+    and eax,255
+    imul eax,29
+    add ecx,eax
+    cmp ecx,32768
+    jae .shade_ready
+    add edx,0x808080
+.shade_ready:
+    mov eax,edx
+    or eax,VID_RGB_FLAG
+    call VID_COLOR
+    or eax,VID_RGB_FLAG
+    cmp eax,[wu_ink]
+    jne .contrast_ready
+    mov eax,[wu_ink]
+    xor eax,0xFFFFFF
+    call VID_COLOR
+    or eax,VID_RGB_FLAG
+.contrast_ready:
+    mov [wu_shade],eax
+    mov [r_c],eax
+    xor eax,eax
+    xor ebx,ebx
+    mov ecx,[VID_SW]
+    mov edx,16
+    call wu_art_box
+    mov ebx,[VID_SH]
+    sub ebx,20
+    mov edx,20
+    call wu_art_box
+    xor eax,eax
+    mov ebx,16
+    mov ecx,16
+    mov edx,[VID_SH]
+    sub edx,36
+    call wu_art_box
+    mov eax,[VID_SW]
+    sub eax,24
+    mov ecx,24
+    call wu_art_box
     xor ebp,ebp
 .stripe:
     mov [r_x],ebp
@@ -543,20 +639,20 @@ wu_background:
     mov [r_c],eax
     call fill_rect
     mov eax,[VID_SH]
-    sub eax,30
+    sub eax,20
     mov [r_y],eax
-    mov dword [r_h],30
+    mov dword [r_h],20
     call fill_rect
     cmp ebp,16
     jb .side
     mov eax,[VID_SW]
-    sub eax,36
+    sub eax,24
     cmp ebp,eax
     jb .next
 .side:
     mov dword [r_y],16
     mov eax,[VID_SH]
-    sub eax,46
+    sub eax,36
     mov [r_h],eax
     call fill_rect
 .next:
@@ -708,9 +804,9 @@ wu_strings:
     dd wu_wallpaper,wu_wallpaper_ru,wu_presets,wu_presets_ru
     dd wu_color_label,wu_color_label_ru,wu_browse,wu_browse_ru,wu_builtin,wu_builtin_ru
     dd 0,0
-wu_palette dd C_BLACK,C_WHITE,7,1,0x0140CFCF
+wu_legacy dd VID_INDEX_FLAG,VID_INDEX_FLAG+15,VID_INDEX_FLAG+7,VID_INDEX_FLAG+1,0x0140CFCF
 wu_style db 0
-wu_color db 3
+wu_color dd 0x012828FF
 wu_configured db 0
 wu_menu db 0
 wu_old db 0
@@ -723,7 +819,9 @@ wu_menu_x dd 0
 wu_menu_y dd 0
 wu_art_x dd 0
 wu_art_y dd 0
-wu_ink dd 1
+wu_ink dd 0x012828FF
+wu_shade dd 0
+wu_pick_pos dd 0
 wu_theme_ru db 0xd2,0xe5,0xec,0xe0,0
 wu_date_ru db 0xc4,0xe0,0xf2,0xe0,0
 wu_region_ru db 0xd0,0xe5,0xe3,0xe8,0xee,0xed,0
@@ -736,3 +834,181 @@ wu_builtin_ru db 0xc2,0xf1,0xf2,0xf0,0xee,0xe5,0xed,0xed,0xfb,0xe9,0x20,0xf4,0xe
 wu_stripes_ru db 0xcf,0xee,0xeb,0xee,0xf1,0xfb,0
 wu_grid_ru db 0xd4,0xe8,0xe3,0xf3,0xf0,0xfb,0
 wu_floppy_ru db 0xcb,0xee,0xe3,0xee,0xf2,0xe8,0xef,0
+
+; A single rainbow control. Indexed modes expose every configured entry;
+; truecolor uses the same grayscale/hue interpolation as FloPaint, as RGB.
+; EAX = column 0..499, returns renderer color; preserve other registers.
+wu_picker_color:
+    push ebx
+    push ecx
+    push edx
+    mov ebx,[VID_COLORS]
+    cmp ebx,4
+    jae .continuous
+    mov ecx,[wu_counts+ebx*4]
+    imul eax,ecx
+    xor edx,edx
+    mov ecx,500
+    div ecx
+    mov ecx,[wu_tables+ebx*4]
+    movzx eax,byte [ecx+eax]
+    or eax,VID_INDEX_FLAG
+    jmp .return
+.continuous:
+    cmp eax,44
+    jae .hue
+    imul eax,255
+    xor edx,edx
+    mov ecx,43
+    div ecx
+    imul eax,0x010101
+    jmp .literal
+.hue:
+    sub eax,44
+    imul eax,1535
+    xor edx,edx
+    mov ecx,455
+    div ecx
+    mov edx,eax
+    and edx,255
+    shr eax,8
+    cmp eax,0
+    je .red
+    cmp eax,1
+    je .yellow
+    cmp eax,2
+    je .green
+    cmp eax,3
+    je .cyan
+    cmp eax,4
+    je .blue
+    mov eax,255
+    sub eax,edx
+    or eax,0xFF0000
+    jmp .literal
+.red:
+    shl edx,8
+    lea eax,[edx+0xFF0000]
+    jmp .literal
+.yellow:
+    mov eax,255
+    sub eax,edx
+    shl eax,16
+    or eax,0xFF00
+    jmp .literal
+.green:
+    lea eax,[edx+0xFF00]
+    jmp .literal
+.cyan:
+    mov eax,255
+    sub eax,edx
+    shl eax,8
+    or eax,255
+    jmp .literal
+.blue:
+    shl edx,16
+    lea eax,[edx+255]
+.literal:
+    or eax,VID_RGB_FLAG
+.return:
+    pop edx
+    pop ecx
+    pop ebx
+    ret
+
+; Center the handle in the nearest visible band without replacing saved RGB.
+wu_picker_sync:
+    pushad
+    mov eax,[wu_color]
+    call VID_COLOR
+    and eax,0xFFFFFF
+    mov [wu_pick_rgb],eax
+    mov dword [wu_pick_best],0x7FFFFFFF
+    mov dword [wu_pick_prev],-1
+    xor ebp,ebp
+.row:
+    mov eax,ebp
+    call wu_picker_color
+    call VID_COLOR
+    and eax,0xFFFFFF
+    cmp eax,[wu_pick_prev]
+    jne .candidate
+    cmp eax,[wu_pick_best_rgb]
+    jne .next
+    mov edx,[wu_pick_end]
+    inc edx
+    cmp edx,ebp
+    jne .next
+    mov [wu_pick_end],ebp
+    jmp .next
+.candidate:
+    mov [wu_pick_prev],eax
+    mov [wu_pick_candidate],eax
+    mov ebx,eax
+    mov edx,[wu_pick_rgb]
+    and eax,255
+    and edx,255
+    sub eax,edx
+    imul eax,eax
+    mov edi,eax
+    mov eax,ebx
+    shr eax,8
+    and eax,255
+    mov edx,[wu_pick_rgb]
+    shr edx,8
+    and edx,255
+    sub eax,edx
+    imul eax,eax
+    add edi,eax
+    shr ebx,16
+    mov eax,[wu_pick_rgb]
+    shr eax,16
+    sub eax,ebx
+    imul eax,eax
+    add edi,eax
+    cmp edi,[wu_pick_best]
+    jae .next
+    mov [wu_pick_best],edi
+    mov eax,[wu_pick_candidate]
+    mov [wu_pick_best_rgb],eax
+    mov [wu_pick_start],ebp
+    mov [wu_pick_end],ebp
+.next:
+    inc ebp
+    cmp ebp,500
+    jb .row
+    mov eax,[wu_pick_start]
+    add eax,[wu_pick_end]
+    shr eax,1
+    mov [wu_pick_pos],eax
+    popad
+    ret
+wu_counts dd 2,4,16,256
+wu_tables dd wu_colors2,wu_colors4,wu_colors16,wu_colors256
+wu_colors2 db 0,15
+wu_colors4 db 0,1,7,15
+wu_colors16 db 0,8,7,15,4,12,6,14,2,10,3,11,1,9,5,13
+wu_pick_rgb dd 0
+wu_pick_best dd 0
+wu_pick_prev dd 0
+wu_pick_best_rgb dd 0
+wu_pick_candidate dd 0
+wu_pick_start dd 0
+wu_pick_end dd 0
+wu_colors256:
+    db 0,16,232,233,234,235,236,59,237,238,239,8,240,241,102,242
+    db 243,244,245,145,246,247,7,248,249,250,188,251,252,253,254,15
+    db 231,255,52,88,124,4,160,196,203,167,12,131,210,95,174,217
+    db 138,181,224,202,166,209,216,130,173,208,180,94,6,172,215,137
+    db 223,214,179,136,222,178,221,220,58,100,142,184,226,227,185,14
+    db 143,228,101,186,229,144,187,230,190,148,191,106,192,149,154,64
+    db 112,155,107,150,193,118,70,113,156,76,119,82,22,28,34,2
+    db 40,46,83,77,10,71,120,65,114,157,108,151,194,47,41,84
+    db 121,35,78,48,29,42,85,72,115,158,49,79,36,122,43,86
+    db 50,23,30,37,3,44,51,87,80,11,73,123,66,116,159,109
+    db 152,195,45,38,81,31,74,117,39,24,32,75,67,110,153,33
+    db 25,68,111,26,69,27,17,18,19,20,21,1,63,62,9,61
+    db 105,60,104,147,103,146,189,57,56,99,55,98,141,93,54,92
+    db 135,97,140,183,129,91,134,177,128,171,165,53,90,127,5,164
+    db 201,207,170,13,133,213,96,176,219,139,182,225,200,163,206,126
+    db 169,212,199,89,162,205,132,218,175,198,125,168,211,204,161,197

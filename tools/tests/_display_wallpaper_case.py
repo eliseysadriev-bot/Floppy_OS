@@ -1,5 +1,5 @@
 from _display_env import *
-sym.update(symbols('paintsys.lst',0x38000))
+sym.update(symbols('paintsys.lst',0x38000));sym.update(symbols('display_manager.lst',0xE20000))
 try:
     time.sleep(8);key('ret',6)
     d=Debug();d.put('ui_ru',0,1);d.call('paint_open');d.put('pa_w',2);d.put('pa_h',2)
@@ -9,7 +9,7 @@ try:
     expected=[pixels[0],pixels[1],pixels[2],pixels[3]]
     actual=[int.from_bytes(d.read(0x2000000+y*4096+x*4,4),'little') for x,y in [(0,0),(1023,0),(0,767),(1023,767)]]
     assert actual==expected,(actual,expected)
-    d.put('pa_dirty',0,1);d.call('paint_close');d.call('redraw');d.resume();shot('rgb-wallpaper-stretched')
+    d.put('pa_dirty',0,1);d.call('paint_close');d.put('wu_color',0x0100aa00);d.put('wu_configured',1,1);d.put('render_desktop_valid',0,1);d.call('redraw');assert [int.from_bytes(d.read(0x2000000+y*4096+x*4,4),'little') for x,y in [(0,0),(1023,0),(0,767),(1023,767)]]==expected;d.resume();shot('rgb-wallpaper-stretched')
     print('PASS PCF2 wallpaper stretches across all1024x768 pixels and keeps RGB values',flush=True)
 finally:
     if q.poll() is None:cmd('quit')
