@@ -822,18 +822,18 @@ pixels, damage restoration for all four desktop buttons and a cold reboot.
 
 2026-12-09: Display Apply confirmation and native drag bounds.
 Apply is captured until release inside. It opens the native draggable System
-window BEFORE saving or rebooting. Cancel and No dismiss without saving;
-OK starts the existing unsaved-document/close sequence and then commits and
+window BEFORE saving or rebooting. Cancel dismisses without saving;
+Yes starts the existing unsaved-document/close sequence and then commits and
 reboots. File/Exit, X and Escape cancel; Enter confirms. Button inversion
 follows held-inside state. The dialog uses the native File row, title line,
-outline movement, hand cursor and standard three-button spacing.
+outline movement, hand cursor and two equally sized Cancel/Yes buttons.
 
 New commits write VIEW target/confirmed values together with pending byte 0.
 boot16.inc consumes legacy pending markers without requesting a postboot
 answer. There is no postboot display question, countdown or timed rollback.
 Supported VBE dimensions and pixel formats are still validated by the BIOS
-mode selection code. _view_confirm_case.py tests both languages, Cancel/No,
-outside-release cancellation, actual OK reboot and stable mode afterward.
+mode selection code. _view_confirm_case.py tests both languages, Cancel,
+outside-release cancellation, actual Yes reboot and stable mode afterward.
 
 The legacy background-color row was removed from Theme/Main; three remaining
 cursor/clock rows distribute over the window height. Background color lives
@@ -916,3 +916,7 @@ The existing native drawing and TVOS cell cache display the logical caret.
 FloFile search receives Shift through append-only header byte FV+56. The
 Paint bitmap-text cursor supports navigation without painting new glyphs;
 FloItge's single-digit size field supports selection and caret navigation.
+
+2026-12-11: Restart confirmation uses Cancel then Yes, with no No action.
+The shared System File row/dropdown is drawn after the question and buttons,
+so its opaque native panel is the last layer and covers the question text.

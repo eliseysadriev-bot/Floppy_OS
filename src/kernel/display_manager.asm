@@ -877,7 +877,7 @@ vu_keep:
     VUCALL 36
     ret
 
-; Compact native System confirmation, with a draggable title and real timeout.
+; Native restart confirmation with a draggable title and Cancel/Yes.
 vu_overlay:
     call wu_overlay
     cmp byte [vu_trial],0
@@ -908,11 +908,6 @@ vu_overlay:
     call vu_localize
     call sys_modal_center
     mov eax,[cw_x]
-    mov ebx,[cw_y]
-    mov ecx,432
-    mov dl,[vu_file_menu]
-    call sys_file_draw
-    mov eax,[cw_x]
     add eax,400
     mov ebx,[cw_y]
     add ebx,8
@@ -934,21 +929,23 @@ vu_overlay:
     call draw_big
     mov eax,16
     mov ebx,148
-    mov ecx,120
+    mov ecx,192
     mov edx,36
     mov esi,vu_cancel_label
     call vu_localize
     mov edi,2
     call vu_confirm_button
-    mov eax,156
-    mov esi,vu_ok_label
+    mov eax,224
+    mov esi,vu_yes_label
+    call vu_localize
     mov edi,1
     call vu_confirm_button
-    mov eax,296
-    mov esi,vu_no_label
-    call vu_localize
-    mov edi,6
-    call vu_confirm_button
+    ; Draw the shared menu last so its opaque panel covers the question.
+    mov eax,[cw_x]
+    mov ebx,[cw_y]
+    mov ecx,432
+    mov dl,[vu_file_menu]
+    call sys_file_draw
     cmp byte [vu_modal_down],4
     jne .no_ghost
     call vu_outline
@@ -989,8 +986,7 @@ vu_confirm_ok:
 vu_confirm_id dd 0
 vu_restart_question db 'Restart the computer?',0
 vu_cancel_label db 'Cancel',0
-vu_ok_label db 'OK',0
-vu_no_label db 'No',0
+vu_yes_label db 'Yes',0
 
 ; Only the countdown field changes between mouse events.
 vu_countdown_draw:
@@ -1076,16 +1072,12 @@ vu_modal_hit:
     cmp edi,36
     jae .done
     sub esi,16
-    cmp esi,120
+    cmp esi,192
     jb .cancel
-    sub esi,140
-    cmp esi,120
+    sub esi,208
+    cmp esi,192
     jb .keep
-    sub esi,140
-    cmp esi,120
-    jae .done
-    mov al,6
-    ret
+    jmp .done
 .cancel:mov al,2
     ret
 .keep:mov al,1
@@ -1181,8 +1173,6 @@ vu_mouse:
     jmp .draw
 .not_file:
     cmp al,2
-    je .revert
-    cmp al,6
     je .revert
     cmp al,3
     jne .draw
@@ -1671,7 +1661,7 @@ vu_localize:
 vu_translation:
     dd vu_restart_question,vu_restart_question_ru
     dd vu_cancel_label,vu_cancel_label_ru
-    dd vu_no_label,vu_no_label_ru
+    dd vu_yes_label,vu_yes_label_ru
     dd vu_resolution,vu_resolution_ru
     dd vu_colors,vu_colors_ru
     dd vu_text_label,vu_text_label_ru
@@ -1933,4 +1923,4 @@ vu_restart_question_ru db 0xcf,0xe5,0xf0,0xe5,0xe7,0xe0,0xe3,0xf0,0xf3,0xe7,0xe8
 
 vu_cancel_label_ru db 0xce,0xf2,0xec,0xe5,0xed,0xe0,0
 
-vu_no_label_ru db 0xcd,0xe5,0xf2,0
+vu_yes_label_ru db 0xc4,0xe0,0

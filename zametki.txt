@@ -3152,3 +3152,6 @@ button remains anchored to the visible right edge of a normal FloFile window.
 - Support command-line insertion and navigation in FloTerm and TVOS.
 - Keep search selection on Shift navigation; add Paint text-cursor navigation
   and caret movement in the FloItge size field.
+
+2026-12-11: Restart question now has only Cancel and Yes. Draw the shared
+File dropdown above the body; preserve native hover, press/release and drag.
