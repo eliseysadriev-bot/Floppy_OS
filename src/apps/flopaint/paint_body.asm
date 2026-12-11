@@ -1890,6 +1890,13 @@ pa_textkey:
     je .nl
     cmp al, 8
     je .bs
+    cmp al, 0x90
+    jb .printable
+    cmp al, 0x96
+    ja .printable
+    call pa_text_navigation
+    jmp .r
+.printable:
     cmp al, 32
     jb .r
     CHKHI al, .r
@@ -3026,3 +3033,57 @@ pa_bar_max dd 0
 pa_bar_thumb dd 0
 pa_bar_travel dd 0
 pa_bar_grab_offset dd 0
+
+; Position the bitmap text tool's insertion cursor without drawing a glyph.
+pa_text_navigation:
+    pushad
+    call pa_caret
+    mov ebx, [pa_tx]
+    mov ecx, [pa_ty]
+    cmp al, 0x90
+    jne .down
+    sub ecx, 16
+    jmp .clamp
+.down:cmp al, 0x91
+    jne .left
+    add ecx, 16
+    jmp .clamp
+.left:cmp al, 0x93
+    jne .right
+    sub ebx, 8
+    jmp .clamp
+.right:cmp al, 0x94
+    jne .home
+    add ebx, 8
+    jmp .clamp
+.home:cmp al, 0x95
+    jne .end
+    mov ebx, [pa_tx0]
+    jmp .clamp
+.end:mov ebx, [pa_w]
+    sub ebx, 8
+.clamp:
+    xor eax, eax
+    cmp ebx, eax
+    cmovl ebx, eax
+    cmp ecx, eax
+    cmovl ecx, eax
+    mov eax, [pa_w]
+    sub eax, 8
+    jns .width_ok
+    xor eax, eax
+.width_ok:
+    cmp ebx, eax
+    cmovg ebx, eax
+    mov eax, [pa_h]
+    sub eax, 16
+    jns .height_ok
+    xor eax, eax
+.height_ok:
+    cmp ecx, eax
+    cmovg ecx, eax
+    mov [pa_tx], ebx
+    mov [pa_ty], ecx
+    call pa_caret
+    popad
+    ret

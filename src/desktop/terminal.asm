@@ -268,6 +268,8 @@ tr_prompt:
     ret
 
 tr_input_origin:
+    mov byte [tr_caret], 0
+    mov byte [tr_drawlen], 0
     cmp byte [tv_active], 0
     je .record
     ; Leave enough room to type "cd .." even after a very long prompt.
@@ -288,13 +290,23 @@ tr_typ:
     cmp ebx, TR_INPUT_SIZE - 1
     jae .full
     cmp byte [tv_active], 0
-    je .append
+    je .insert
     cmp dword [tr_col], TV_TEXT_C
     jae .full
-.append:
-    mov [tr_in + ebx], al
+.insert:
+    movzx edx, byte [tr_caret]
+.shift:
+    mov cl, [tr_in + ebx]
+    mov [tr_in + ebx + 1], cl
+    cmp ebx, edx
+    je .put
+    dec ebx
+    jmp .shift
+.put:
+    mov [tr_in + edx], al
     inc byte [tr_inlen]
-    call tr_ch
+    inc byte [tr_caret]
+    call tr_repaint_input
     popad
     clc
     ret
@@ -304,6 +316,14 @@ tr_typ:
     ret
 
 tr_bsp:
+    cmp byte [tr_caret], 0
+    je .done
+    dec byte [tr_caret]
+    jmp tr_delete_at_caret
+.done:ret
+
+; Erase one transcript cell; the logical command is rebuilt separately.
+tr_screen_bsp:
     pushad
     dec byte [tr_inlen]
     cmp dword [tr_col], 0               ; начало строки - назад на конец прошлой
@@ -359,52 +379,28 @@ tr_copy_selected:
 tr_clear_selected:
     pushad
     cmp byte [tr_selected], 0
-    je .end
+    je .done
     mov byte [tr_selected], 0
     movzx eax, byte [tr_sel_a]
-    movzx ebx, byte [tr_sel_b]
-    cmp eax, ebx
-    jbe .order
-    xchg eax, ebx
-.order:
-    cmp ebx, eax
-    jbe .end
-    ; Make a compact copy before reprinting the command after its prompt.
-    xor edi, edi
-    xor edx, edx
-.copy:
+    movzx edx, byte [tr_sel_b]
+    cmp eax, edx
+    jbe .ordered
+    xchg eax, edx
+.ordered:
+    mov [tr_caret], al
+    mov ebx, edx
+    sub ebx, eax
+    jz .done
+    lea edi, [tr_in + eax]
+    lea esi, [tr_in + edx]
     movzx ecx, byte [tr_inlen]
-    cmp edx, ecx
-    jae .copied
-    cmp edx, eax
-    jb .keep
-    cmp edx, ebx
-    jb .skip
-.keep:
-    mov cl, [tr_in + edx]
-    mov [tr_tmp + edi], cl
-    inc edi
-.skip:
-    inc edx
-    jmp .copy
-.copied:
-    mov byte [tr_tmp + edi], 0
-    mov [tr_tmplen], edi
-.erase:
-    cmp byte [tr_inlen], 0
-    je .restore
-    call tr_bsp
-    jmp .erase
-.restore:
-    xor ebx, ebx
-.rloop:
-    cmp ebx, [tr_tmplen]
-    jae .end
-    mov al, [tr_tmp + ebx]
-    call tr_typ
-    inc ebx
-    jmp .rloop
-.end:
+    sub ecx, edx
+    inc ecx
+    cld
+    rep movsb
+    sub [tr_inlen], bl
+    call tr_repaint_input
+.done:
     popad
     ret
 
@@ -481,6 +477,7 @@ tr_mouse_down:
     mov byte [tr_sel_drag], 0
     call tr_mouse_offset
     jnc .done
+    mov [tr_caret], al
     mov [tr_sel_a], al
     mov [tr_sel_b], al
     mov byte [tr_selected], 0
@@ -498,6 +495,7 @@ tr_mouse_move:
     jnc .done
     cmp al, [tr_sel_b]
     je .done
+    mov [tr_caret], al
     mov [tr_sel_b], al
     mov byte [tr_selected], 0
     cmp al, [tr_sel_a]
@@ -544,6 +542,13 @@ tr_key:
     popad
     jmp redraw
 .k1:
+    cmp al, 0x93
+    jb .ordinary
+    cmp al, 0x97
+    ja .ordinary
+    call tr_navigation
+    jmp .d
+.ordinary:
     cmp al, 13
     je .ent
     cmp al, 8
@@ -562,11 +567,13 @@ tr_key:
     je .bsold
     call tr_clear_selected
     jmp .d1
-.bsold:cmp byte [tr_inlen], 0
+.bsold:cmp byte [tr_caret], 0
     je .r
     call tr_bsp
     jmp .d1
 .up:mov byte [tr_selected], 0
+    mov al, [tr_inlen]
+    mov [tr_caret], al
     cmp byte [tr_inlen], 0
     je .u2
     call tr_bsp
@@ -656,7 +663,7 @@ tr_key:
 .p: call tr_prompt
 .d: call tr_body
     jmp .r
-.d1:call tr_upd
+.d1:call tr_body
 .r: popad
     ret
 
@@ -1671,13 +1678,14 @@ tr_drow:
     call draw_big
     call tr_selection_overlay
     mov eax, [tr_rl]
-    cmp eax, [tr_ln]
+    call tr_caret_position
+    cmp eax, [tr_rl]
     jne .e
     cmp byte [tr_foc], 0
     je .e
     mov ebx, [tr_ry]
     add ebx, 28
-    mov eax, [tr_col]
+    mov eax, edx
     shl eax, 4
     add eax, 10
     mov ecx, 16

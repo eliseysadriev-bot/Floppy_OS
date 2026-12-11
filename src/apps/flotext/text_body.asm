@@ -1157,6 +1157,19 @@ text_open_named:
     mov esi, fn_buf
     call txl_load
     jc .error
+    ; The streaming loader bypasses DATA_BUF. Check the same secret prefix
+    ; as the legacy loader without truncating or re-reading the document.
+    cmp dword [txl_size], 13
+    jb .loaded
+    pushad
+    mov esi, TXL_DATA
+    mov edi, DATA_BUF
+    mov ecx, 13
+    cld
+    rep movsb
+    popad
+    call egg_test
+    jc .fail
     jmp .loaded
 .legacy:
     mov esi, fn_buf

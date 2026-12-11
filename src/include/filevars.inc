@@ -26,3 +26,5 @@ fl_view equ FV+49 ; same native card/list view flag used for compact Back
 fx_menu equ FV+50
 d2_fmenu equ FV+51
 fx_menu_h equ FV+52
+
+fx_shift equ FV+56 ; keyboard modifier snapshot for the search editor

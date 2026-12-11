@@ -900,3 +900,19 @@ white work area. No rectangular masks need to approximate crect's corner cuts.
 _wallpaper_corners_case.py reproduces the old blue at (16,16), checks all four
 corner cutouts and the complete 64x64 corner regions across colors, and checks
 that the shadow and white interior remain intact.
+
+2026-12-11: Editable filename suffixes and insertion cursors.
+Save to materializes the default suffix in dl_name instead of drawing a hint.
+The shared dialog_keys.asm handler edits the full filename, with arrows,
+Home/End, Shift selection, Delete and clipboard operations. FloFile Name uses
+that handler and has modal keyboard priority over normal program windows.
+FloItge retains the existing .sga-only save/export format validation.
+The streaming FloText loader checks the secret prefix after loading TXL_DATA;
+its first 13 bytes are copied into DATA_BUF for the existing egg_test API.
+input_fields.asm is included in fixed kernel tail padding. FloTerm/TVOS keep
+a logical command caret separate from the transcript write head, so insertion
+and deletion in the middle preserve command suffixes and read-only history.
+The existing native drawing and TVOS cell cache display the logical caret.
+FloFile search receives Shift through append-only header byte FV+56. The
+Paint bitmap-text cursor supports navigation without painting new glyphs;
+FloItge's single-digit size field supports selection and caret navigation.

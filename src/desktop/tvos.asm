@@ -62,6 +62,9 @@ tv_redraw:
     mov byte [tv_screen], 0
 tv_draw:
     pushad
+    call tr_caret_position
+    mov [tr_caret_row], eax
+    mov [tr_caret_column], edx
     cld
     mov eax, [tr_ln]
     add eax, [tr_discarded]
@@ -119,9 +122,9 @@ tv_draw:
     jge .caret
     mov ah, TV_SELECTED
 .caret:
-    cmp edx, [tr_ln]
+    cmp edx, [tr_caret_row]
     jne .compare
-    cmp ecx, [tr_col]
+    cmp ecx, [tr_caret_column]
     jne .compare
     cmp byte [tv_confirm], 0
     jne .compare

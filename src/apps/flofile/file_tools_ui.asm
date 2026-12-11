@@ -1281,11 +1281,27 @@ fx_edit:
     inc byte [fx_anchor]
     jmp fx_erase_selection
 .left:
+    cmp byte [fx_shift], 0
+    jne .left_step
+    call fx_range
+    test ecx, ecx
+    jz .left_step
+    mov [fx_car], al
+    jmp .anchor
+.left_step:
     cmp byte [fx_car], 0
     je .ret
     dec byte [fx_car]
     jmp .anchor
 .right:
+    cmp byte [fx_shift], 0
+    jne .right_step
+    call fx_range
+    test ecx, ecx
+    jz .right_step
+    mov [fx_car], dl
+    jmp .anchor
+.right_step:
     mov al, [fx_car]
     cmp al, [fx_qlen]
     jae .ret
@@ -1296,6 +1312,8 @@ fx_edit:
 .end:mov al, [fx_qlen]
     mov [fx_car], al
 .anchor:
+    cmp byte [fx_shift], 0
+    jne .ret
     mov al, [fx_car]
     mov [fx_anchor], al
     ret

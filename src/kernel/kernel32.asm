@@ -423,6 +423,8 @@ keys:
     jne .er
     cmp byte [d2_dlg], 0                ; modal input must override floating windows
     jne .dl
+    cmp byte [d2_nm], 0                ; Name is modal over every program/window
+    jne .fl
     ; Recompute keyboard focus from the same Z-order used by redraw/hit.
     push eax
     call fz_active
@@ -530,6 +532,8 @@ keys:
     call cursor_show
     jmp .l
 .fl:call cursor_hide
+    mov bl, [shift]
+    mov [fx_shift], bl
     call files_key
     call cursor_show
     jmp .l
@@ -6308,6 +6312,7 @@ s_view_tab_ru db 0xC2,0xE8,0xE4,0
 %include "src/desktop/program_title.asm"
 %include "src/kernel/keyboard_layout.asm"
 %include "src/desktop/dialog_keys.asm"
+%include "src/desktop/input_fields.asm"
 %include "src/desktop/window_layout.asm"
 times 256 * 512 - ($ - $$) db 0
 

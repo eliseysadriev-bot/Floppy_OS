@@ -3143,3 +3143,12 @@ button remains anchored to the visible right edge of a normal FloFile window.
 - Batch native mouse-event redraws before displaying the completed frame.
 - Prevent desktop time updates from painting over Clock, Terminal, Calendar
   and the remaining System dialogs. Add modal/overlay/frame regression coverage.
+
+2026-12-11: Secret and editable input fields.
+- Restore secret floppy recognition in FloText's streaming file loader.
+- Save to shows the complete editable suffix in every shared document dialog.
+- Add arrows, Home/End, Shift selection and Delete to Save/Name inputs.
+- Keep Name modal input ahead of ordinary app/window keyboard focus.
+- Support command-line insertion and navigation in FloTerm and TVOS.
+- Keep search selection on Shift navigation; add Paint text-cursor navigation
+  and caret movement in the FloItge size field.

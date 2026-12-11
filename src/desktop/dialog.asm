@@ -158,7 +158,27 @@ dlg_open_in:
     mov byte [edi + ecx + 4], 0
     add ecx, 4
     mov [dl_len], cl
-.nx:call dlg_list
+.nx:
+    cmp byte [d2_dlg], 1
+    jne .list_ready
+    ; Default suffix is editable text, just as in FloFile's Name dialog.
+    mov esi, dl_name
+    call dl_mkname
+    mov esi, fn_buf
+    mov edi, dl_name
+    xor ecx, ecx
+.edit_name:
+    lodsb
+    stosb
+    test al, al
+    jz .edit_ready
+    inc ecx
+    jmp .edit_name
+.edit_ready:
+    mov [dl_len], cl
+    mov byte [dl_nohint], 1
+.list_ready:
+    call dlg_list
     call wait_end
     jmp redraw
 

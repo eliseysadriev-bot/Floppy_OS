@@ -73,6 +73,7 @@ times 0x100 - ($ - $$) db 0
     db 0 ; fl_view
     db 0, 0 ; modern and legacy File menus
     dd 0 ; File menu height
+    db 0 ; fx_shift
 times 0x200 - ($ - $$) db 0
 
 s_cancel         db "Cancel", 0

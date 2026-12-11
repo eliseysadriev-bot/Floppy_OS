@@ -56,6 +56,7 @@ hb_modules:
     dd 0x48000, 64 * 512
     dd 0x50000, 16 * 512
     dd dlg_key, dlg_keys_end - dlg_key
+    dd input_fields_start, input_fields_end - input_fields_start
     dd aw_layout_start, aw_layout_end-aw_layout_start
 hb_modules_end:
 

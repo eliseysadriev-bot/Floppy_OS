@@ -4286,6 +4286,16 @@ it_size_commit:
     ret
 
 it_size_key:
+    cmp dl, 1
+    je .select
+    cmp dl, 0x93
+    je .left
+    cmp dl, 0x95
+    je .left
+    cmp dl, 0x94
+    je .right
+    cmp dl, 0x96
+    je .right
     cmp dl, 13                         ; Enter
     je .commit
     cmp dl, 27
@@ -4297,17 +4307,45 @@ it_size_key:
     cmp dl, 0x16
     je .paste
     cmp dl, 8
-    je .erase
+    je .backspace
     cmp dl, 0x97
-    je .erase
+    je .delete
 .digit:
     cmp dl, '0' + IT_SIZE_MIN
     jb .done
     cmp dl, '0' + IT_SIZE_MAX
     ja .done
+    cmp byte [it_size_edit], 1
+    je .put
+    cmp byte [it_size_digit], ' '
+    jne .done
+.put:
     mov [it_size_digit], dl
+    mov byte [it_size_edit], 3
     jmp it_draw_size
+.select:
+    mov byte [it_size_edit], 1
+    jmp it_draw_size
+.left:
+    mov byte [it_size_edit], 2
+    jmp .shift_select
+.right:
+    mov byte [it_size_edit], 3
+.shift_select:
+    cmp byte [it_shift], 0
+    jne .select
+    jmp it_draw_size
+.backspace:
+    cmp byte [it_size_edit], 2
+    je .done
+    jmp .erase
+.delete:
+    cmp byte [it_size_edit], 3
+    je .done
+    jmp .erase
 .copy:
+    cmp byte [it_size_edit], 1
+    jne .done
     mov al, [it_size_digit]
     cmp al, ' '
     je .done
@@ -4315,8 +4353,11 @@ it_size_key:
     mov dword [clip_len], 1
     ret
 .cut:
+    cmp byte [it_size_edit], 1
+    jne .done
     call .copy
 .erase:
+    mov byte [it_size_edit], 2
     mov byte [it_size_digit], ' '
     jmp it_draw_size
 .paste:
@@ -4346,10 +4387,23 @@ it_draw_size:
     cmp byte [it_size_edit], 0
     je .field
     mov al, [it_size_digit]
-    mov edi, 1
+    cmp byte [it_size_edit], 1
+    sete dl
+    movzx edi, dl
 .field:
     mov [it_size_text], al
     IBTN IT_SIZE_X + IT_SIZE_STEP, IT_SIZE_Y, IT_SIZE_W, IT_SIZE_H, it_size_text, edi
+    cmp byte [it_size_edit], 2
+    jb .no_caret
+    mov eax, IT_SIZE_X + IT_SIZE_STEP + 2
+    cmp byte [it_size_edit], 3
+    jne .caret_position
+    cmp byte [it_size_digit], ' '
+    je .caret_position
+    add eax, 16
+.caret_position:
+    RC eax, IT_SIZE_Y + 4, 1, IT_SIZE_H - 8, C_BLACK
+.no_caret:
     xor edi, edi
     cmp byte [it_tool_down], IT_SIZE_DEC
     sete al

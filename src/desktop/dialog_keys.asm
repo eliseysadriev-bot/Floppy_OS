@@ -20,6 +20,8 @@ dlg_key:
     call dlg_conf_no                     ; Replace? closes; Save/Open stays
     jmp .r
 .not_ctrl_e:
+    cmp byte [d2_nm], 0
+    jne .normal_key
     cmp byte [dl_min], 0
     je .check_child
     cmp al, 27                         ; no invisible Open/Save or name edits
@@ -35,10 +37,24 @@ dlg_key:
     call dlg_conf_no
     jmp .r
 .normal_key:
+    cmp byte [d2_conf], 0
+    je .input_key
+    cmp al, 13
+    je .confirm_yes
+    cmp al, 27
+    jne .r
+    call dlg_conf_no
+    jmp .r
+.confirm_yes:
+    call dlg_conf_yes
+    jmp .r
+.input_key:
     cmp al, 27
     je .cancel
     cmp al, 13
     je .ok
+    cmp byte [d2_nm], 0
+    jne .kk
     cmp byte [dl_fs3], 0
     je .mode
     cmp al, 14
@@ -63,7 +79,18 @@ dlg_key:
 .page:
     call dlg_newdir
     jmp .r
-.kk:cmp al, 8
+.kk:
+    cmp al, 0x93
+    je .left
+    cmp al, 0x94
+    je .right
+    cmp al, 0x95
+    je .home
+    cmp al, 0x96
+    je .end
+    cmp al, 0x97
+    je .del
+    cmp al, 8
     je .bs
     cmp al, 1
     je .all
@@ -91,6 +118,53 @@ dlg_key:
     call dlg_sel_del
     jmp .upd
 .d1:call dlg_del1
+    jmp .upd
+; Shift extends the mouse/keyboard selection; plain arrows collapse it.
+.left:
+    mov dl, [dl_car]
+    cmp byte [shift], 0
+    jne .left_step
+    call dlg_sel_range
+    cmp al, ah
+    je .left_step
+    mov dl, al
+    jmp .navigate
+.left_step:
+    test dl, dl
+    jz .navigate
+    dec dl
+    jmp .navigate
+.right:
+    mov dl, [dl_car]
+    cmp byte [shift], 0
+    jne .right_step
+    call dlg_sel_range
+    cmp al, ah
+    je .right_step
+    mov dl, ah
+    jmp .navigate
+.right_step:
+    cmp dl, [dl_len]
+    jae .navigate
+    inc dl
+    jmp .navigate
+.home:
+    xor edx, edx
+    jmp .navigate
+.end:
+    mov dl, [dl_len]
+.navigate:
+    cmp byte [shift], 0
+    je .unselect
+    cmp byte [dl_anc], 0xFF
+    jne .move
+    mov al, [dl_car]
+    mov [dl_anc], al
+    jmp .move
+.unselect:
+    mov byte [dl_anc], 0xFF
+.move:
+    mov [dl_car], dl
     jmp .upd
 .all:
     mov byte [dl_anc], 0
